@@ -1,0 +1,23 @@
+{
+  "app": {
+    "name": "Mystery Claus",
+    "tagline": "Anonymous Secret Santa with AI wishlists and pickup-point delivery"
+  },
+  "nav": {
+    "groups": "Groups",
+    "notifications": "Notifications",
+    "profile": "Profile",
+    "snow": "Snow"
+  },
+  "home": {
+    "welcome": "Welcome to Mystery Claus",
+    "subtitle": "Create a Secret Santa group or join with a code — AI helps craft wishlists while pairs stay strictly secret.",
+    "createGroup": "Create group",
+    "createGroupDesc": "Set budget, draw date, and invite friends",
+    "joinGroup": "Join by code",
+    "joinGroupDesc": "Enter a group code or open an invite link",
+    "apiStatus": "Server status",
+    "connected": "Connected",
+    "offline": "Offline"
+  }
+}

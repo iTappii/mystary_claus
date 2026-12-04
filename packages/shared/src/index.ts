@@ -1,0 +1,163 @@
+import { z } from 'zod';
+
+// --- Enums & Constants ---
+
+export const CurrencyEnum = z.enum(['KZT', 'RUB', 'USD']);
+export type Currency = z.infer<typeof CurrencyEnum>;
+
+export const GroupStatusEnum = z.enum(['OPEN', 'DRAWN', 'REVEALED']);
+export type GroupStatus = z.infer<typeof GroupStatusEnum>;
+
+export const DeliveryStatusEnum = z.enum([
+  'NONE',
+  'PREPARING',
+  'SHIPPED',
+  'READY_FOR_PICKUP',
+  'DELIVERED',
+]);
+export type DeliveryStatus = z.infer<typeof DeliveryStatusEnum>;
+
+export const SenderRoleEnum = z.enum(['GIVER', 'RECEIVER']);
+export type SenderRole = z.infer<typeof SenderRoleEnum>;
+
+export const LocaleEnum = z.enum(['ru', 'kk', 'en']);
+export type Locale = z.infer<typeof LocaleEnum>;
+
+export const ChatChannelEnum = z.enum(['recipient', 'santa']);
+export type ChatChannel = z.infer<typeof ChatChannelEnum>;
+
+export const CURRENCY_SYMBOLS: Record<Currency, string> = {
+  KZT: '₸',
+  RUB: '₽',
+  USD: '$',
+};
+
+export function formatMoney(amount: number, currency: Currency): string {
+  const formatted = new Intl.NumberFormat('ru-RU').format(amount);
+  return `${formatted} ${CURRENCY_SYMBOLS[currency]}`;
+}
+
+export const PRESET_AVATARS = [
+  '🎅',
+  '🤶',
+  '🦌',
+  '⛄',
+  '🎄',
+  '🎁',
+  '❄️',
+  '🦊',
+  '🐻‍❄️',
+  '🦉',
+  '🐧',
+  '✨',
+] as const;
+
+export const DELIVERY_PROVIDERS = [
+  'Kaspi Postomat',
+  'Wildberries',
+  'Ozon',
+  'СДЭК',
+  'Казпочта',
+  'Другое',
+] as const;
+
+// --- Auth & Profile Schemas ---
+
+export const RegisterSchema = z.object({
+  email: z.string().trim().email('Invalid email'),
+  password: z.string().min(6, 'Password must be at least 6 characters').max(128),
+  displayName: z.string().trim().min(2, 'Name must be at least 2 characters').max(60),
+  avatarUrl: z.string().max(500).optional(),
+  locale: LocaleEnum.optional(),
+});
+
+export const LoginSchema = z.object({
+  email: z.string().trim().email(),
+  password: z.string().min(1),
+});
+
+export const UpdateProfileSchema = z.object({
+  displayName: z.string().trim().min(2).max(60).optional(),
+  avatarUrl: z.string().max(500).nullable().optional(),
+  locale: LocaleEnum.optional(),
+});
+
+// --- Group & Exclusion Schemas ---
+
+export const CreateGroupSchema = z
+  .object({
+    title: z.string().trim().min(2).max(80),
+    budgetAmount: z.coerce.number().int().min(100).max(10_000_000),
+    currency: CurrencyEnum.default('KZT'),
+    drawAt: z.string().datetime(),
+    eventDate: z.string().datetime(),
+    allowAnonymousDelivery: z.boolean().default(true),
+  })
+  .refine((data) => new Date(data.eventDate) >= new Date(data.drawAt), {
+    message: 'Event date must be on or after draw date',
+    path: ['eventDate'],
+  });
+
+export const JoinGroupSchema = z.object({
+  inviteCode: z.string().trim().min(4).max(20),
+});
+
+export const CreateExclusionSchema = z
+  .object({
+    fromMemberId: z.string().min(1),
+    toMemberId: z.string().min(1),
+    mutual: z.boolean().default(true),
+  })
+  .refine((data) => data.fromMemberId !== data.toMemberId, {
+    message: 'Cannot exclude a member from themselves',
+    path: ['toMemberId'],
+  });
+
+// --- Wishlist, Marketplace & Delivery Schemas ---
+
+export const UpdateWishlistSchema = z.object({
+  antiWishlist: z.string().max(1000).nullable().optional(),
+  sizes: z.string().max(500).nullable().optional(),
+  notes: z.string().max(1500).nullable().optional(),
+  needsDelivery: z.boolean().optional(),
+  deliveryCity: z.string().max(120).nullable().optional(),
+  deliveryProvider: z.string().max(120).nullable().optional(),
+  pickupPointAddress: z.string().max(300).nullable().optional(),
+  pickupPointNote: z.string().max(500).nullable().optional(),
+});
+
+export const CreateWishlistItemSchema = z.object({
+  title: z.string().trim().min(1).max(200),
+  comment: z.string().max(500).nullable().optional(),
+  url: z.string().url().max(1000).nullable().optional().or(z.literal('')),
+  imageUrl: z.string().url().max(1000).nullable().optional().or(z.literal('')),
+  price: z.coerce.number().int().min(0).max(50_000_000).nullable().optional(),
+  currency: CurrencyEnum.optional(),
+  marketplace: z.string().max(40).nullable().optional(),
+});
+
+export const ParseMarketplaceUrlSchema = z.object({
+  url: z.string().trim().url().max(1000),
+});
+
+export const UpdateDeliverySchema = z.object({
+  deliveryStatus: DeliveryStatusEnum,
+  deliveryCarrier: z.string().max(120).nullable().optional(),
+  trackingCode: z.string().max(200).nullable().optional(),
+  deliveryNote: z.string().max(500).nullable().optional(),
+});
+
+// --- Chat & AI Schemas ---
+
+export const SendAnonymousMessageSchema = z.object({
+  text: z.string().trim().min(1).max(2000),
+});
+
+export const SendAiMessageSchema = z.object({
+  content: z.string().trim().min(1).max(2000),
+});
+
+export const ThankYouSchema = z.object({
+  thankYouText: z.string().trim().min(1).max(1500),
+  thankYouPhotoUrl: z.string().max(1000).nullable().optional(),
+});

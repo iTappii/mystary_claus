@@ -1,0 +1,20 @@
+{
+  "name": "mystery-claus",
+  "version": "0.1.0",
+  "private": true,
+  "packageManager": "pnpm@9.15.4",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "dev": "pnpm --parallel --filter @mystery-claus/api --filter @mystery-claus/web dev",
+    "dev:api": "pnpm --filter @mystery-claus/api dev",
+    "dev:web": "pnpm --filter @mystery-claus/web dev",
+    "build": "pnpm --filter @mystery-claus/shared build && pnpm --filter @mystery-claus/api build && pnpm --filter @mystery-claus/web build",
+    "test": "pnpm --filter @mystery-claus/api test",
+    "db:generate": "pnpm --filter @mystery-claus/api db:generate",
+    "db:migrate": "pnpm --filter @mystery-claus/api db:migrate",
+    "db:push": "pnpm --filter @mystery-claus/api db:push",
+    "db:studio": "pnpm --filter @mystery-claus/api db:studio"
+  }
+}

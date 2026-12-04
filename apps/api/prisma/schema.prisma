@@ -1,0 +1,223 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum GroupStatus {
+  OPEN
+  DRAWN
+  REVEALED
+}
+
+enum Currency {
+  KZT
+  RUB
+  USD
+}
+
+enum DeliveryStatus {
+  NONE
+  PREPARING
+  SHIPPED
+  READY_FOR_PICKUP
+  DELIVERED
+}
+
+enum SenderRole {
+  GIVER
+  RECEIVER
+}
+
+model User {
+  id               String   @id @default(cuid())
+  email            String?  @unique
+  passwordHash     String?
+  telegramId       String?  @unique
+  telegramUsername String?
+  telegramChatId   String?
+  displayName      String
+  avatarUrl        String?
+  locale           String   @default("ru")
+  isDeleted        Boolean  @default(false)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  createdGroups Group[]             @relation("GroupOrganizer")
+  memberships   GroupMember[]
+  notifications Notification[]
+  authTokens    TelegramAuthToken[]
+}
+
+model TelegramAuthToken {
+  id        String   @id @default(cuid())
+  token     String   @unique
+  purpose   String   // "LOGIN" | "LINK"
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  confirmed Boolean  @default(false)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([expiresAt])
+}
+
+model Group {
+  id                     String      @id @default(cuid())
+  title                  String
+  inviteCode             String      @unique
+  budgetAmount           Int
+  currency               Currency    @default(KZT)
+  drawAt                 DateTime
+  eventDate              DateTime
+  allowAnonymousDelivery Boolean     @default(true)
+  status                 GroupStatus @default(OPEN)
+  reminder3dSent         Boolean     @default(false)
+  reminder1dSent         Boolean     @default(false)
+  organizerId            String
+  organizer              User        @relation("GroupOrganizer", fields: [organizerId], references: [id])
+  createdAt              DateTime    @default(now())
+  updatedAt              DateTime    @updatedAt
+
+  members     GroupMember[]
+  exclusions  Exclusion[]
+  assignments Assignment[]
+
+  @@index([status, drawAt])
+  @@index([status, eventDate])
+}
+
+model GroupMember {
+  id       String   @id @default(cuid())
+  groupId  String
+  group    Group    @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  userId   String
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  joinedAt DateTime @default(now())
+
+  wishlist           Wishlist?
+  givenAssignment    Assignment? @relation("AssignmentGiver")
+  receivedAssignment Assignment? @relation("AssignmentReceiver")
+  exclusionsFrom     Exclusion[] @relation("ExclusionFrom")
+  exclusionsTo       Exclusion[] @relation("ExclusionTo")
+
+  @@unique([groupId, userId])
+  @@index([userId])
+}
+
+model Exclusion {
+  id           String      @id @default(cuid())
+  groupId      String
+  group        Group       @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  fromMemberId String
+  fromMember   GroupMember @relation("ExclusionFrom", fields: [fromMemberId], references: [id], onDelete: Cascade)
+  toMemberId   String
+  toMember     GroupMember @relation("ExclusionTo", fields: [toMemberId], references: [id], onDelete: Cascade)
+
+  @@unique([groupId, fromMemberId, toMemberId])
+  @@index([groupId])
+}
+
+model Assignment {
+  id               String         @id @default(cuid())
+  groupId          String
+  group            Group          @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  giverMemberId    String         @unique
+  giverMember      GroupMember    @relation("AssignmentGiver", fields: [giverMemberId], references: [id], onDelete: Cascade)
+  receiverMemberId String         @unique
+  receiverMember   GroupMember    @relation("AssignmentReceiver", fields: [receiverMemberId], references: [id], onDelete: Cascade)
+
+  giftBought     Boolean   @default(false)
+  giftBoughtAt   DateTime?
+  giftReceived   Boolean   @default(false)
+  giftReceivedAt DateTime?
+
+  deliveryStatus  DeliveryStatus @default(NONE)
+  deliveryCarrier String?
+  trackingCode    String?
+  deliveryNote    String?
+
+  thankYouText     String?
+  thankYouPhotoUrl String?
+
+  messages  AnonymousMessage[]
+  createdAt DateTime           @default(now())
+
+  @@index([groupId])
+}
+
+model Wishlist {
+  id           String      @id @default(cuid())
+  memberId     String      @unique
+  member       GroupMember @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  antiWishlist String?
+  sizes        String?
+  notes        String?
+
+  needsDelivery      Boolean @default(false)
+  deliveryCity       String?
+  deliveryProvider   String?
+  pickupPointAddress String?
+  pickupPointNote    String?
+
+  items      WishlistItem[]
+  aiMessages AiChatMessage[]
+  updatedAt  DateTime        @updatedAt
+}
+
+model WishlistItem {
+  id          String   @id @default(cuid())
+  wishlistId  String
+  wishlist    Wishlist @relation(fields: [wishlistId], references: [id], onDelete: Cascade)
+  title       String
+  comment     String?
+  url         String?
+  imageUrl    String?
+  price       Int?
+  currency    Currency @default(KZT)
+  marketplace String?
+  fitsBudget  Boolean?
+  createdAt   DateTime @default(now())
+
+  @@index([wishlistId])
+}
+
+model AiChatMessage {
+  id         String   @id @default(cuid())
+  wishlistId String
+  wishlist   Wishlist @relation(fields: [wishlistId], references: [id], onDelete: Cascade)
+  role       String   // "user" | "assistant"
+  content    String
+  createdAt  DateTime @default(now())
+
+  @@index([wishlistId, createdAt])
+}
+
+model AnonymousMessage {
+  id           String     @id @default(cuid())
+  assignmentId String
+  assignment   Assignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  senderRole   SenderRole
+  text         String
+  readByOther  Boolean    @default(false)
+  createdAt    DateTime   @default(now())
+
+  @@index([assignmentId, createdAt])
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type      String
+  title     String
+  body      String
+  linkUrl   String?
+  isRead    Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([userId, isRead, createdAt])
+}

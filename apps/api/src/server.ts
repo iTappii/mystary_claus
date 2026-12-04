@@ -12,8 +12,10 @@ import { prisma } from './lib/prisma.js';
 import { AppError } from './lib/errors.js';
 import { initSocket } from './lib/socket.js';
 import { startTelegramBot, stopTelegramBot } from './bot/index.js';
+import { startScheduler, stopScheduler } from './jobs/scheduler.js';
 import { registerAuthRoutes } from './modules/auth/auth.routes.js';
 import { registerProfileRoutes } from './modules/profile/profile.routes.js';
+import { registerGroupRoutes } from './modules/groups/groups.routes.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -98,6 +100,7 @@ export async function buildApp() {
 
   await registerAuthRoutes(app);
   await registerProfileRoutes(app);
+  await registerGroupRoutes(app);
 
   return app;
 }
@@ -114,9 +117,11 @@ async function start() {
   });
 
   await startTelegramBot();
+  startScheduler();
 
   const shutdown = async () => {
     app.log.info('Shutting down Mystery Claus API...');
+    stopScheduler();
     await stopTelegramBot();
     await app.close();
     await prisma.$disconnect();

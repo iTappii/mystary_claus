@@ -1,0 +1,208 @@
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import { UpdateDeliverySchema } from '@mystery-claus/shared';
+import { prisma } from '../../lib/prisma.js';
+import { AppError } from '../../lib/errors.js';
+import { requireAuth } from '../auth/auth.middleware.js';
+import { notifyUser } from '../notifications/notifications.service.js';
+
+const ToggleBooleanSchema = z.object({
+  value: z.boolean().optional(),
+});
+
+export async function registerDeliveryRoutes(app: FastifyInstance): Promise<void> {
+  // Giver marks gift as bought
+  app.patch<{ Params: { id: string } }>(
+    '/api/groups/:id/my-assignment/bought',
+    { preHandler: [requireAuth] },
+    async (request) => {
+      const body = ToggleBooleanSchema.parse(request.body ?? {});
+      const userId = request.currentUser!.id;
+      const groupId = request.params.id;
+
+      const myMember = await prisma.groupMember.findUnique({
+        where: { groupId_userId: { groupId, userId } },
+        include: { group: true },
+      });
+      if (!myMember) throw new AppError(403, 'FORBIDDEN', 'Not a member of this group');
+
+      const assignment = await prisma.assignment.findUnique({
+        where: { giverMemberId: myMember.id },
+        include: { receiverMember: { select: { userId: true } } },
+      });
+      if (!assignment) throw new AppError(400, 'NOT_DRAWN', 'Draw has not happened yet');
+
+      const nextValue = body.value ?? !assignment.giftBought;
+      const updated = await prisma.assignment.update({
+        where: { id: assignment.id },
+        data: {
+          giftBought: nextValue,
+          giftBoughtAt: nextValue ? new Date() : null,
+        },
+      });
+
+      if (nextValue && !assignment.giftBought) {
+        await notifyUser(assignment.receiverMember.userId, {
+          type: 'GIFT_BOUGHT',
+          title: 'Твой Тайный Санта уже купил подарок! 🎁',
+          body: `В группе «${myMember.group.title}» подарок для тебя уже готов!`,
+          linkUrl: `/groups/${groupId}`,
+        });
+      }
+
+      return {
+        giftBought: updated.giftBought,
+        giftBoughtAt: updated.giftBoughtAt?.toISOString() ?? null,
+      };
+    },
+  );
+
+  // Giver updates anonymous PVZ delivery tracking / pickup code
+  app.patch<{ Params: { id: string } }>(
+    '/api/groups/:id/my-assignment/delivery',
+    { preHandler: [requireAuth] },
+    async (request) => {
+      const body = UpdateDeliverySchema.parse(request.body);
+      const userId = request.currentUser!.id;
+      const groupId = request.params.id;
+
+      const myMember = await prisma.groupMember.findUnique({
+        where: { groupId_userId: { groupId, userId } },
+        include: { group: true },
+      });
+      if (!myMember) throw new AppError(403, 'FORBIDDEN', 'Not a member of this group');
+
+      const assignment = await prisma.assignment.findUnique({
+        where: { giverMemberId: myMember.id },
+        include: { receiverMember: { select: { userId: true } } },
+      });
+      if (!assignment) throw new AppError(400, 'NOT_DRAWN', 'Draw has not happened yet');
+
+      const updated = await prisma.assignment.update({
+        where: { id: assignment.id },
+        data: {
+          deliveryStatus: body.deliveryStatus,
+          deliveryCarrier: body.deliveryCarrier ?? null,
+          trackingCode: body.trackingCode ?? null,
+          deliveryNote: body.deliveryNote ?? null,
+          // Shipping implies gift has been bought
+          ...(body.deliveryStatus === 'SHIPPED' || body.deliveryStatus === 'READY_FOR_PICKUP'
+            ? { giftBought: true, giftBoughtAt: assignment.giftBoughtAt ?? new Date() }
+            : {}),
+        },
+      });
+
+      if (body.deliveryStatus !== 'NONE') {
+        const statusLabels: Record<string, string> = {
+          PREPARING: 'Санта готовит посылку к отправке',
+          SHIPPED: 'Твой подарок уже в пути в ПВЗ!',
+          READY_FOR_PICKUP: 'Подарок прибыл в ПВЗ — можно забирать!',
+          DELIVERED: 'Доставка завершена',
+        };
+        const codeText = body.trackingCode ? ` Код / трек: ${body.trackingCode}` : '';
+
+        await notifyUser(assignment.receiverMember.userId, {
+          type: 'DELIVERY_UPDATED',
+          title: `Обновление доставки в «${myMember.group.title}» 📦`,
+          body: `${statusLabels[body.deliveryStatus] || 'Статус доставки обновлён'}.${codeText}`,
+          linkUrl: `/groups/${groupId}`,
+        });
+      }
+
+      return {
+        deliveryStatus: updated.deliveryStatus,
+        deliveryCarrier: updated.deliveryCarrier,
+        trackingCode: updated.trackingCode,
+        deliveryNote: updated.deliveryNote,
+        giftBought: updated.giftBought,
+      };
+    },
+  );
+
+  // Receiver inspects incoming gift status & anonymous PVZ code (NEVER exposes giver!)
+  app.get<{ Params: { id: string } }>(
+    '/api/groups/:id/my-incoming',
+    { preHandler: [requireAuth] },
+    async (request) => {
+      const userId = request.currentUser!.id;
+      const groupId = request.params.id;
+
+      const myMember = await prisma.groupMember.findUnique({
+        where: { groupId_userId: { groupId, userId } },
+      });
+      if (!myMember) throw new AppError(403, 'FORBIDDEN', 'Not a member of this group');
+
+      const assignment = await prisma.assignment.findUnique({
+        where: { receiverMemberId: myMember.id },
+      });
+
+      if (!assignment) {
+        return { incoming: null };
+      }
+
+      return {
+        incoming: {
+          giftBought: assignment.giftBought,
+          giftReceived: assignment.giftReceived,
+          giftReceivedAt: assignment.giftReceivedAt?.toISOString() ?? null,
+          deliveryStatus: assignment.deliveryStatus,
+          deliveryCarrier: assignment.deliveryCarrier,
+          trackingCode: assignment.trackingCode,
+          deliveryNote: assignment.deliveryNote,
+          thankYouText: assignment.thankYouText,
+          thankYouPhotoUrl: assignment.thankYouPhotoUrl,
+        },
+      };
+    },
+  );
+
+  // Receiver marks gift as received
+  app.patch<{ Params: { id: string } }>(
+    '/api/groups/:id/my-incoming/received',
+    { preHandler: [requireAuth] },
+    async (request) => {
+      const body = ToggleBooleanSchema.parse(request.body ?? {});
+      const userId = request.currentUser!.id;
+      const groupId = request.params.id;
+
+      const myMember = await prisma.groupMember.findUnique({
+        where: { groupId_userId: { groupId, userId } },
+        include: { group: true },
+      });
+      if (!myMember) throw new AppError(403, 'FORBIDDEN', 'Not a member of this group');
+
+      const assignment = await prisma.assignment.findUnique({
+        where: { receiverMemberId: myMember.id },
+        include: { giverMember: { select: { userId: true } } },
+      });
+      if (!assignment) throw new AppError(400, 'NOT_DRAWN', 'Draw has not happened yet');
+
+      const nextValue = body.value ?? !assignment.giftReceived;
+      const updated = await prisma.assignment.update({
+        where: { id: assignment.id },
+        data: {
+          giftReceived: nextValue,
+          giftReceivedAt: nextValue ? new Date() : null,
+          ...(nextValue && assignment.deliveryStatus !== 'NONE'
+            ? { deliveryStatus: 'DELIVERED' }
+            : {}),
+        },
+      });
+
+      if (nextValue && !assignment.giftReceived) {
+        await notifyUser(assignment.giverMember.userId, {
+          type: 'GIFT_RECEIVED',
+          title: 'Твой подарок получен! 🎉',
+          body: `Твой получатель в группе «${myMember.group.title}» отметил, что получил подарок!`,
+          linkUrl: `/groups/${groupId}`,
+        });
+      }
+
+      return {
+        giftReceived: updated.giftReceived,
+        giftReceivedAt: updated.giftReceivedAt?.toISOString() ?? null,
+        deliveryStatus: updated.deliveryStatus,
+      };
+    },
+  );
+}

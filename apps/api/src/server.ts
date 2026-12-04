@@ -19,6 +19,10 @@ import { registerGroupRoutes } from './modules/groups/groups.routes.js';
 import { registerMarketplaceRoutes } from './modules/marketplace/marketplace.routes.js';
 import { registerWishlistRoutes } from './modules/wishlist/wishlist.routes.js';
 import { registerAiRoutes } from './modules/ai/ai.routes.js';
+import { registerChatRoutes } from './modules/chat/chat.routes.js';
+import { registerDeliveryRoutes } from './modules/delivery/delivery.routes.js';
+import { registerNotificationRoutes } from './modules/notifications/notifications.routes.js';
+import { registerRevealRoutes } from './modules/reveal/reveal.routes.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -107,6 +111,10 @@ export async function buildApp() {
   await registerMarketplaceRoutes(app);
   await registerWishlistRoutes(app);
   await registerAiRoutes(app);
+  await registerChatRoutes(app);
+  await registerDeliveryRoutes(app);
+  await registerNotificationRoutes(app);
+  await registerRevealRoutes(app);
 
   return app;
 }

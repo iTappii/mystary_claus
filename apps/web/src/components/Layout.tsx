@@ -1,11 +1,12 @@
 import { ReactNode, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { Bell, Gift, LogIn, Snowflake, User } from 'lucide-react';
+import { Bell, Gift, LogIn, Snowflake, User, X } from 'lucide-react';
 import { Snowfall } from './Snowfall';
 import { Avatar } from './Avatar';
 import { setLocale } from '../lib/i18n';
 import { useAuth } from '../context/AuthContext';
+import { useNotifications } from '../context/NotificationContext';
 
 interface LayoutProps {
   children: ReactNode;
@@ -15,6 +16,7 @@ export function Layout({ children }: LayoutProps) {
   const { t, i18n } = useTranslation();
   const location = useLocation();
   const { user } = useAuth();
+  const { unreadCount, activeToast, dismissToast } = useNotifications();
   const [snowEnabled, setSnowEnabled] = useState(true);
 
   const currentLang = (i18n.language || 'ru') as 'ru' | 'kk' | 'en';
@@ -78,6 +80,11 @@ export function Layout({ children }: LayoutProps) {
                   className="relative rounded-lg border border-white/10 bg-winter-800/70 p-2 text-slate-200 transition hover:border-festive-gold/40 hover:text-festive-gold"
                 >
                   <Bell className="h-4 w-4" />
+                  {unreadCount > 0 && (
+                    <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-festive-red px-1 text-[10px] font-bold text-white">
+                      {unreadCount > 9 ? '9+' : unreadCount}
+                    </span>
+                  )}
                 </Link>
 
                 <Link
@@ -104,6 +111,35 @@ export function Layout({ children }: LayoutProps) {
         </div>
       </header>
 
+      {/* Live Socket.IO In-App Notification Toast */}
+      {activeToast && (
+        <div className="fixed right-4 top-16 z-50 w-80 max-w-[calc(100vw-2rem)]">
+          <div className="glass-card flex items-start gap-3 rounded-2xl border-festive-gold/45 p-4 shadow-2xl">
+            <span className="text-xl">🔔</span>
+            <div className="min-w-0 flex-1">
+              <p className="text-xs font-bold text-festive-gold">{activeToast.title}</p>
+              <p className="mt-0.5 text-xs text-slate-200 line-clamp-2">{activeToast.body}</p>
+              {activeToast.linkUrl && (
+                <Link
+                  to={activeToast.linkUrl}
+                  onClick={dismissToast}
+                  className="mt-1.5 inline-block text-xs font-bold text-sky-300 underline"
+                >
+                  Открыть →
+                </Link>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={dismissToast}
+              className="text-slate-400 hover:text-white"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+      )}
+
       <main className="relative z-10 mx-auto w-full max-w-5xl flex-1 px-4 py-6 pb-24 sm:pb-10">
         {children}
       </main>
@@ -122,11 +158,16 @@ export function Layout({ children }: LayoutProps) {
             </Link>
             <Link
               to="/notifications"
-              className={`flex flex-col items-center gap-1 py-1 ${
+              className={`relative flex flex-col items-center gap-1 py-1 ${
                 location.pathname === '/notifications' ? 'text-festive-gold' : 'text-slate-400'
               }`}
             >
               <Bell className="h-5 w-5" />
+              {unreadCount > 0 && (
+                <span className="absolute right-8 top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-festive-red px-1 text-[10px] font-bold text-white">
+                  {unreadCount}
+                </span>
+              )}
               <span>{t('nav.notifications')}</span>
             </Link>
             <Link

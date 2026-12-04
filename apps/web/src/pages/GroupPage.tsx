@@ -1,26 +1,37 @@
 import { FormEvent, useCallback, useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft,
   Ban,
   Calendar,
   Check,
+  CheckCircle2,
   Copy,
   Crown,
   Gift,
   Loader2,
   MapPin,
   MessageCircle,
+  Package,
+  PartyPopper,
   Share2,
   Shuffle,
   Sparkles,
   Trash2,
+  Truck,
   Users,
 } from 'lucide-react';
-import { Currency, formatMoney } from '@mystery-claus/shared';
+import {
+  Currency,
+  DELIVERY_PROVIDERS,
+  DeliveryStatus,
+  formatMoney,
+} from '@mystery-claus/shared';
 import { ApiError, apiRequest } from '../lib/api';
 import { Avatar } from '../components/Avatar';
 import { WishlistTab } from '../components/WishlistTab';
+import { AnonymousChatTab } from '../components/AnonymousChatTab';
+import { RevealTab } from '../components/RevealTab';
 import { triggerHaptic } from '../lib/telegram';
 
 interface GroupMemberDto {
@@ -65,7 +76,7 @@ interface ExclusionDto {
 interface MyAssignmentDto {
   giftBought: boolean;
   giftReceived: boolean;
-  deliveryStatus: string;
+  deliveryStatus: DeliveryStatus;
   deliveryCarrier: string | null;
   trackingCode: string | null;
   deliveryNote: string | null;
@@ -96,19 +107,43 @@ interface MyAssignmentDto {
   };
 }
 
-type GroupTab = 'members' | 'recipient' | 'wishlist' | 'chat';
+interface MyIncomingDto {
+  giftBought: boolean;
+  giftReceived: boolean;
+  deliveryStatus: DeliveryStatus;
+  deliveryCarrier: string | null;
+  trackingCode: string | null;
+  deliveryNote: string | null;
+}
+
+type GroupTab = 'members' | 'wishlist' | 'recipient' | 'chat' | 'reveal';
+
+const DELIVERY_STATUS_LABELS: Record<DeliveryStatus, string> = {
+  NONE: 'Не отправлено',
+  PREPARING: 'Готовится к отправке',
+  SHIPPED: 'В пути в ПВЗ 🚚',
+  READY_FOR_PICKUP: 'Прибыло в ПВЗ — можно забирать! 📦',
+  DELIVERED: 'Доставлено ✅',
+};
 
 export function GroupPage() {
   const { id } = useParams<{ id: string }>();
+  const [searchParams] = useSearchParams();
+  const initialTabParam = searchParams.get('tab') as GroupTab | null;
+  const initialChannelParam =
+    searchParams.get('channel') === 'santa' ? 'santa' : 'recipient';
+
   const [group, setGroup] = useState<GroupDetailDto | null>(null);
   const [exclusions, setExclusions] = useState<ExclusionDto[]>([]);
   const [assignment, setAssignment] = useState<MyAssignmentDto | null>(null);
+  const [incoming, setIncoming] = useState<MyIncomingDto | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [tab, setTab] = useState<GroupTab>('members');
+  const [tab, setTab] = useState<GroupTab>(initialTabParam || 'members');
 
   const [copiedCode, setCopiedCode] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
+  const [copiedTrack, setCopiedTrack] = useState(false);
 
   // Exclusion form state
   const [fromMemberId, setFromMemberId] = useState('');
@@ -119,6 +154,16 @@ export function GroupPage() {
   // Draw state
   const [drawing, setDrawing] = useState(false);
   const [drawError, setDrawError] = useState<string | null>(null);
+
+  // Giver delivery form state
+  const [deliveryStatus, setDeliveryStatus] = useState<DeliveryStatus>('SHIPPED');
+  const [deliveryCarrier, setDeliveryCarrier] = useState<string>(DELIVERY_PROVIDERS[0]);
+  const [trackingCode, setTrackingCode] = useState('');
+  const [deliveryNote, setDeliveryNote] = useState('');
+  const [savingDelivery, setSavingDelivery] = useState(false);
+  const [deliverySaved, setDeliverySaved] = useState(false);
+  const [togglingBought, setTogglingBought] = useState(false);
+  const [togglingReceived, setTogglingReceived] = useState(false);
 
   // AI gift ideas for giver
   const [aiIdeas, setAiIdeas] = useState<
@@ -146,10 +191,25 @@ export function GroupPage() {
       }
 
       if (res.group.status !== 'OPEN') {
-        const aRes = await apiRequest<{ assignment: MyAssignmentDto | null }>(
-          `/api/groups/${id}/my-assignment`,
-        );
+        const [aRes, inRes] = await Promise.all([
+          apiRequest<{ assignment: MyAssignmentDto | null }>(`/api/groups/${id}/my-assignment`),
+          apiRequest<{ incoming: MyIncomingDto | null }>(`/api/groups/${id}/my-incoming`),
+        ]);
         setAssignment(aRes.assignment);
+        setIncoming(inRes.incoming);
+
+        if (aRes.assignment) {
+          setDeliveryStatus(
+            aRes.assignment.deliveryStatus === 'NONE' ? 'SHIPPED' : aRes.assignment.deliveryStatus,
+          );
+          setDeliveryCarrier(
+            aRes.assignment.deliveryCarrier ||
+              aRes.assignment.receiver.wishlist?.deliveryProvider ||
+              DELIVERY_PROVIDERS[0],
+          );
+          setTrackingCode(aRes.assignment.trackingCode || '');
+          setDeliveryNote(aRes.assignment.deliveryNote || '');
+        }
       }
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Не удалось загрузить группу');
@@ -228,6 +288,60 @@ export function GroupPage() {
       setDrawError(err instanceof ApiError ? err.message : 'Не удалось провести жеребьёвку');
     } finally {
       setDrawing(false);
+    }
+  };
+
+  const handleToggleBought = async () => {
+    if (!group || !assignment) return;
+    setTogglingBought(true);
+    try {
+      await apiRequest(`/api/groups/${group.id}/my-assignment/bought`, {
+        method: 'PATCH',
+        body: JSON.stringify({ value: !assignment.giftBought }),
+      });
+      triggerHaptic('success');
+      await loadGroup();
+    } finally {
+      setTogglingBought(false);
+    }
+  };
+
+  const handleToggleReceived = async () => {
+    if (!group || !incoming) return;
+    setTogglingReceived(true);
+    try {
+      await apiRequest(`/api/groups/${group.id}/my-incoming/received`, {
+        method: 'PATCH',
+        body: JSON.stringify({ value: !incoming.giftReceived }),
+      });
+      triggerHaptic('success');
+      await loadGroup();
+    } finally {
+      setTogglingReceived(false);
+    }
+  };
+
+  const handleSaveDelivery = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!group) return;
+    setSavingDelivery(true);
+    setDeliverySaved(false);
+    try {
+      await apiRequest(`/api/groups/${group.id}/my-assignment/delivery`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          deliveryStatus,
+          deliveryCarrier,
+          trackingCode: trackingCode.trim() || null,
+          deliveryNote: deliveryNote.trim() || null,
+        }),
+      });
+      setDeliverySaved(true);
+      triggerHaptic('success');
+      await loadGroup();
+      window.setTimeout(() => setDeliverySaved(false), 3000);
+    } finally {
+      setSavingDelivery(false);
     }
   };
 
@@ -321,27 +435,28 @@ export function GroupPage() {
 
       {/* Group Summary Card */}
       <div className="glass-card rounded-3xl p-5 sm:p-6">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h1 className="text-2xl font-extrabold text-white">{group.title}</h1>
-            <div className="mt-2 flex flex-wrap items-center gap-3 text-xs text-slate-300">
-              <span className="inline-flex items-center gap-1">
-                <Gift className="h-3.5 w-3.5 text-festive-gold" />
-                Бюджет: <strong className="text-white">{formatMoney(group.budgetAmount, group.currency)}</strong>
-              </span>
-              <span className="inline-flex items-center gap-1">
-                <Shuffle className="h-3.5 w-3.5 text-sky-300" />
-                Жеребьёвка: {new Date(group.drawAt).toLocaleString('ru-RU', { dateStyle: 'short', timeStyle: 'short' })}
-              </span>
-              <span className="inline-flex items-center gap-1">
-                <Calendar className="h-3.5 w-3.5 text-festive-pine" />
-                Вручение: {new Date(group.eventDate).toLocaleDateString('ru-RU')}
-              </span>
-            </div>
-          </div>
+        <h1 className="text-2xl font-extrabold text-white">{group.title}</h1>
+        <div className="mt-2 flex flex-wrap items-center gap-3 text-xs text-slate-300">
+          <span className="inline-flex items-center gap-1">
+            <Gift className="h-3.5 w-3.5 text-festive-gold" />
+            Бюджет:{' '}
+            <strong className="text-white">{formatMoney(group.budgetAmount, group.currency)}</strong>
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <Shuffle className="h-3.5 w-3.5 text-sky-300" />
+            Жеребьёвка:{' '}
+            {new Date(group.drawAt).toLocaleString('ru-RU', {
+              dateStyle: 'short',
+              timeStyle: 'short',
+            })}
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <Calendar className="h-3.5 w-3.5 text-festive-pine" />
+            Вручение: {new Date(group.eventDate).toLocaleDateString('ru-RU')}
+          </span>
         </div>
 
-        {/* Aggregate Progress (never leaks pairs) */}
+        {/* Aggregate Progress (strictly zero pair leakage) */}
         {group.status !== 'OPEN' && (
           <div className="mt-4 grid gap-3 sm:grid-cols-2">
             <div className="rounded-2xl border border-white/10 bg-winter-950/60 p-3">
@@ -379,10 +494,73 @@ export function GroupPage() {
             </div>
           </div>
         )}
+
+        {/* Incoming Gift Status & Anonymous PVZ Tracking Card for Receiver */}
+        {group.status !== 'OPEN' && incoming && (
+          <div className="mt-4 rounded-2xl border border-emerald-400/25 bg-emerald-500/10 p-4 flex flex-wrap items-center justify-between gap-3">
+            <div className="space-y-1">
+              <p className="flex items-center gap-1.5 text-xs font-bold text-emerald-200">
+                <Package className="h-4 w-4" />
+                <span>Твой подарок от Тайного Санты</span>
+              </p>
+              <p className="text-xs text-slate-200">
+                {incoming.giftReceived
+                  ? 'Подарок получен 🎉'
+                  : incoming.deliveryStatus !== 'NONE'
+                    ? `${DELIVERY_STATUS_LABELS[incoming.deliveryStatus]}${incoming.deliveryCarrier ? ` (${incoming.deliveryCarrier})` : ''}`
+                    : incoming.giftBought
+                      ? 'Твой Тайный Санта уже купил подарок 🎁'
+                      : 'Твой Тайный Санта выбирает для тебя подарок...'}
+              </p>
+
+              {incoming.trackingCode && (
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await navigator.clipboard.writeText(incoming.trackingCode || '');
+                      setCopiedTrack(true);
+                      window.setTimeout(() => setCopiedTrack(false), 2000);
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-festive-gold/40 bg-winter-950/70 px-2.5 py-1 font-mono text-xs font-bold text-festive-gold"
+                  >
+                    <span>Код / трек: {incoming.trackingCode}</span>
+                    {copiedTrack ? (
+                      <Check className="h-3.5 w-3.5" />
+                    ) : (
+                      <Copy className="h-3.5 w-3.5" />
+                    )}
+                  </button>
+                  {incoming.deliveryNote && (
+                    <span className="text-[11px] text-slate-300">{incoming.deliveryNote}</span>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <button
+              type="button"
+              disabled={togglingReceived}
+              onClick={handleToggleReceived}
+              className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
+                incoming.giftReceived
+                  ? 'border border-emerald-400/50 bg-emerald-500/25 text-emerald-100'
+                  : 'bg-emerald-500 text-winter-950 hover:brightness-105'
+              }`}
+            >
+              {togglingReceived ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <CheckCircle2 className="h-3.5 w-3.5" />
+              )}
+              <span>{incoming.giftReceived ? 'Получен ✅' : 'Отметить «Подарок получен»'}</span>
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Navigation Tabs */}
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
         <button
           type="button"
           onClick={() => setTab('members')}
@@ -434,7 +612,21 @@ export function GroupPage() {
           }`}
         >
           <MessageCircle className="h-4 w-4" />
-          <span>Анонимный чат</span>
+          <span>Чат</span>
+        </button>
+
+        <button
+          type="button"
+          disabled={group.status === 'OPEN'}
+          onClick={() => setTab('reveal')}
+          className={`col-span-2 sm:col-span-1 flex items-center justify-center gap-1.5 rounded-2xl border px-3 py-2.5 text-xs font-bold transition disabled:opacity-40 ${
+            tab === 'reveal'
+              ? 'border-festive-gold bg-festive-gold text-winter-950'
+              : 'border-white/10 bg-winter-800/70 text-slate-300 hover:text-white'
+          }`}
+        >
+          <PartyPopper className="h-4 w-4" />
+          <span>Раскрытие</span>
         </button>
       </div>
 
@@ -507,7 +699,6 @@ export function GroupPage() {
             </div>
           </div>
 
-          {/* Organizer Exclusions + Draw Now */}
           {group.isOrganizer && group.status === 'OPEN' && (
             <div className="glass-card rounded-3xl p-5 space-y-5">
               <div>
@@ -615,39 +806,141 @@ export function GroupPage() {
         </div>
       )}
 
-      {/* TAB: MY RECIPIENT */}
+      {/* TAB: MY WISHLIST + DEEPSEEK AI + PVZ */}
+      {tab === 'wishlist' && (
+        <WishlistTab
+          groupId={group.id}
+          allowAnonymousDelivery={group.allowAnonymousDelivery}
+          onUpdated={() => void loadGroup()}
+        />
+      )}
+
+      {/* TAB: MY RECIPIENT + STATUSES + ANONYMOUS PVZ DELIVERY + AI IDEAS */}
       {tab === 'recipient' && assignment && (
         <div className="glass-card rounded-3xl p-6 space-y-5">
-          <div className="flex items-center gap-4">
-            <Avatar
-              avatarUrl={assignment.receiver.avatarUrl}
-              name={assignment.receiver.displayName}
-              size="xl"
-            />
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-wider text-festive-gold">
-                Ты — Тайный Санта для:
-              </p>
-              <h2 className="text-2xl font-extrabold text-white">
-                {assignment.receiver.displayName}
-              </h2>
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="flex items-center gap-4">
+              <Avatar
+                avatarUrl={assignment.receiver.avatarUrl}
+                name={assignment.receiver.displayName}
+                size="xl"
+              />
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-wider text-festive-gold">
+                  Ты — Тайный Санта для:
+                </p>
+                <h2 className="text-2xl font-extrabold text-white">
+                  {assignment.receiver.displayName}
+                </h2>
+              </div>
             </div>
+
+            <button
+              type="button"
+              disabled={togglingBought}
+              onClick={handleToggleBought}
+              className={`inline-flex items-center gap-2 rounded-2xl px-4 py-2.5 text-xs font-extrabold transition ${
+                assignment.giftBought
+                  ? 'border border-festive-gold/50 bg-festive-gold/20 text-festive-gold'
+                  : 'bg-festive-gold text-winter-950 hover:brightness-105'
+              }`}
+            >
+              {togglingBought ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Gift className="h-4 w-4" />
+              )}
+              <span>{assignment.giftBought ? 'Подарок куплен 🎁' : 'Отметить «Подарок куплен»'}</span>
+            </button>
           </div>
 
           {assignment.receiver.wishlist?.needsDelivery && (
-            <div className="rounded-2xl border border-festive-pine/40 bg-festive-pine/15 p-4 text-xs text-slate-200">
-              <div className="flex items-center gap-2 font-bold text-emerald-300">
-                <MapPin className="h-4 w-4" />
-                <span>Анонимная доставка (ПВЗ рядом с домом)</span>
+            <div className="rounded-2xl border border-festive-pine/40 bg-festive-pine/15 p-4 text-xs text-slate-200 space-y-3">
+              <div>
+                <div className="flex items-center gap-2 font-bold text-emerald-300">
+                  <MapPin className="h-4 w-4" />
+                  <span>Анонимная доставка (ПВЗ рядом с домом получателя)</span>
+                </div>
+                <p className="mt-1 font-medium text-white">
+                  {assignment.receiver.wishlist.deliveryProvider} ·{' '}
+                  {assignment.receiver.wishlist.deliveryCity} —{' '}
+                  {assignment.receiver.wishlist.pickupPointAddress}
+                </p>
+                {assignment.receiver.wishlist.pickupPointNote && (
+                  <p className="mt-0.5 text-slate-300">
+                    {assignment.receiver.wishlist.pickupPointNote}
+                  </p>
+                )}
               </div>
-              <p className="mt-1">
-                {assignment.receiver.wishlist.deliveryProvider} ·{' '}
-                {assignment.receiver.wishlist.deliveryCity} —{' '}
-                {assignment.receiver.wishlist.pickupPointAddress}
-              </p>
-              {assignment.receiver.wishlist.pickupPointNote && (
-                <p className="mt-1 text-slate-300">{assignment.receiver.wishlist.pickupPointNote}</p>
-              )}
+
+              {/* Anonymous Tracking / Pickup Code Relay Form */}
+              <form
+                onSubmit={handleSaveDelivery}
+                className="rounded-xl border border-white/10 bg-winter-950/60 p-3.5 space-y-2.5"
+              >
+                <p className="flex items-center gap-1.5 text-xs font-bold text-festive-gold">
+                  <Truck className="h-4 w-4" />
+                  <span>Передать трек-номер / код выдачи анонимно</span>
+                </p>
+
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <select
+                    value={deliveryStatus}
+                    onChange={(e) => setDeliveryStatus(e.target.value as DeliveryStatus)}
+                    className="rounded-xl border border-white/15 bg-winter-900 px-3 py-2 text-xs text-white"
+                  >
+                    <option value="PREPARING">Готовится к отправке</option>
+                    <option value="SHIPPED">Отправлено в ПВЗ</option>
+                    <option value="READY_FOR_PICKUP">Прибыло в ПВЗ (можно забирать)</option>
+                  </select>
+
+                  <select
+                    value={deliveryCarrier}
+                    onChange={(e) => setDeliveryCarrier(e.target.value)}
+                    className="rounded-xl border border-white/15 bg-winter-900 px-3 py-2 text-xs text-white"
+                  >
+                    {DELIVERY_PROVIDERS.map((p) => (
+                      <option key={p} value={p}>
+                        {p}
+                      </option>
+                    ))}
+                  </select>
+
+                  <input
+                    type="text"
+                    value={trackingCode}
+                    onChange={(e) => setTrackingCode(e.target.value)}
+                    placeholder="Трек-номер или код выдачи постамата"
+                    className="rounded-xl border border-white/15 bg-winter-900 px-3 py-2 text-xs text-white placeholder:text-slate-500"
+                  />
+
+                  <input
+                    type="text"
+                    value={deliveryNote}
+                    onChange={(e) => setDeliveryNote(e.target.value)}
+                    placeholder="Комментарий (например, срок хранения до 29.12)"
+                    className="rounded-xl border border-white/15 bg-winter-900 px-3 py-2 text-xs text-white placeholder:text-slate-500"
+                  />
+                </div>
+
+                <div className="flex items-center justify-between">
+                  {deliverySaved ? (
+                    <span className="text-xs font-semibold text-emerald-300">
+                      Отправлено получателю анонимно ✓
+                    </span>
+                  ) : (
+                    <span />
+                  )}
+                  <button
+                    type="submit"
+                    disabled={savingDelivery}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-festive-pine px-4 py-2 text-xs font-bold text-white hover:brightness-110 disabled:opacity-60"
+                  >
+                    {savingDelivery && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                    <span>Обновить доставку</span>
+                  </button>
+                </div>
+              </form>
             </div>
           )}
 
@@ -767,20 +1060,19 @@ export function GroupPage() {
         </div>
       )}
 
-      {/* TAB: MY WISHLIST + DEEPSEEK AI + PVZ */}
-      {tab === 'wishlist' && (
-        <WishlistTab
-          groupId={group.id}
-          allowAnonymousDelivery={group.allowAnonymousDelivery}
-          onUpdated={() => void loadGroup()}
-        />
+      {/* TAB: 2-CHANNEL ANONYMOUS CHAT */}
+      {tab === 'chat' && group.status !== 'OPEN' && (
+        <AnonymousChatTab groupId={group.id} initialChannel={initialChannelParam} />
       )}
 
-      {tab === 'chat' && (
-        <div className="glass-card rounded-3xl p-6 text-center text-sm text-slate-300">
-          <MessageCircle className="mx-auto mb-2 h-8 w-8 text-festive-gold" />
-          Модуль анонимного чата (2 канала) и релея доставки подключается в Фазе 4!
-        </div>
+      {/* TAB: REVEAL & THANK-YOU PHOTO */}
+      {tab === 'reveal' && group.status !== 'OPEN' && (
+        <RevealTab
+          groupId={group.id}
+          status={group.status}
+          isOrganizer={group.isOrganizer}
+          onRevealed={loadGroup}
+        />
       )}
     </div>
   );

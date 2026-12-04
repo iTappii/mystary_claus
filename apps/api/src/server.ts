@@ -12,6 +12,8 @@ import { prisma } from './lib/prisma.js';
 import { AppError } from './lib/errors.js';
 import { initSocket } from './lib/socket.js';
 import { startTelegramBot, stopTelegramBot } from './bot/index.js';
+import { registerAuthRoutes } from './modules/auth/auth.routes.js';
+import { registerProfileRoutes } from './modules/profile/profile.routes.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -93,6 +95,9 @@ export async function buildApp() {
       });
     }
   });
+
+  await registerAuthRoutes(app);
+  await registerProfileRoutes(app);
 
   return app;
 }

@@ -1,9 +1,11 @@
 import { ReactNode, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { Bell, Gift, Snowflake, User } from 'lucide-react';
+import { Bell, Gift, LogIn, Snowflake, User } from 'lucide-react';
 import { Snowfall } from './Snowfall';
+import { Avatar } from './Avatar';
 import { setLocale } from '../lib/i18n';
+import { useAuth } from '../context/AuthContext';
 
 interface LayoutProps {
   children: ReactNode;
@@ -12,6 +14,7 @@ interface LayoutProps {
 export function Layout({ children }: LayoutProps) {
   const { t, i18n } = useTranslation();
   const location = useLocation();
+  const { user } = useAuth();
   const [snowEnabled, setSnowEnabled] = useState(true);
 
   const currentLang = (i18n.language || 'ru') as 'ru' | 'kk' | 'en';
@@ -67,21 +70,36 @@ export function Layout({ children }: LayoutProps) {
               <Snowflake className="h-4 w-4" />
             </button>
 
-            <Link
-              to="/notifications"
-              title={t('nav.notifications')}
-              className="relative rounded-lg border border-white/10 bg-winter-800/70 p-2 text-slate-200 transition hover:border-festive-gold/40 hover:text-festive-gold"
-            >
-              <Bell className="h-4 w-4" />
-            </Link>
+            {user ? (
+              <>
+                <Link
+                  to="/notifications"
+                  title={t('nav.notifications')}
+                  className="relative rounded-lg border border-white/10 bg-winter-800/70 p-2 text-slate-200 transition hover:border-festive-gold/40 hover:text-festive-gold"
+                >
+                  <Bell className="h-4 w-4" />
+                </Link>
 
-            <Link
-              to="/profile"
-              title={t('nav.profile')}
-              className="rounded-lg border border-white/10 bg-winter-800/70 p-2 text-slate-200 transition hover:border-festive-gold/40 hover:text-festive-gold"
-            >
-              <User className="h-4 w-4" />
-            </Link>
+                <Link
+                  to="/profile"
+                  title={t('nav.profile')}
+                  className="flex items-center gap-2 rounded-xl border border-white/10 bg-winter-800/70 p-1 pr-2.5 transition hover:border-festive-gold/40"
+                >
+                  <Avatar avatarUrl={user.avatarUrl} name={user.displayName} size="sm" />
+                  <span className="hidden sm:inline max-w-[110px] truncate text-xs font-semibold text-white">
+                    {user.displayName}
+                  </span>
+                </Link>
+              </>
+            ) : (
+              <Link
+                to="/auth"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-festive-gold px-3 py-1.5 text-xs font-bold text-winter-950"
+              >
+                <LogIn className="h-3.5 w-3.5" />
+                <span>{t('nav.login')}</span>
+              </Link>
+            )}
           </div>
         </div>
       </header>
@@ -90,37 +108,39 @@ export function Layout({ children }: LayoutProps) {
         {children}
       </main>
 
-      <nav className="fixed bottom-0 inset-x-0 z-30 border-t border-festive-gold/15 bg-winter-900/90 backdrop-blur-md sm:hidden">
-        <div className="grid grid-cols-3 py-2 text-xs">
-          <Link
-            to="/"
-            className={`flex flex-col items-center gap-1 py-1 ${
-              location.pathname === '/' ? 'text-festive-gold' : 'text-slate-400'
-            }`}
-          >
-            <Gift className="h-5 w-5" />
-            <span>{t('nav.groups')}</span>
-          </Link>
-          <Link
-            to="/notifications"
-            className={`flex flex-col items-center gap-1 py-1 ${
-              location.pathname === '/notifications' ? 'text-festive-gold' : 'text-slate-400'
-            }`}
-          >
-            <Bell className="h-5 w-5" />
-            <span>{t('nav.notifications')}</span>
-          </Link>
-          <Link
-            to="/profile"
-            className={`flex flex-col items-center gap-1 py-1 ${
-              location.pathname === '/profile' ? 'text-festive-gold' : 'text-slate-400'
-            }`}
-          >
-            <User className="h-5 w-5" />
-            <span>{t('nav.profile')}</span>
-          </Link>
-        </div>
-      </nav>
+      {user && (
+        <nav className="fixed bottom-0 inset-x-0 z-30 border-t border-festive-gold/15 bg-winter-900/90 backdrop-blur-md sm:hidden">
+          <div className="grid grid-cols-3 py-2 text-xs">
+            <Link
+              to="/"
+              className={`flex flex-col items-center gap-1 py-1 ${
+                location.pathname === '/' ? 'text-festive-gold' : 'text-slate-400'
+              }`}
+            >
+              <Gift className="h-5 w-5" />
+              <span>{t('nav.groups')}</span>
+            </Link>
+            <Link
+              to="/notifications"
+              className={`flex flex-col items-center gap-1 py-1 ${
+                location.pathname === '/notifications' ? 'text-festive-gold' : 'text-slate-400'
+              }`}
+            >
+              <Bell className="h-5 w-5" />
+              <span>{t('nav.notifications')}</span>
+            </Link>
+            <Link
+              to="/profile"
+              className={`flex flex-col items-center gap-1 py-1 ${
+                location.pathname === '/profile' ? 'text-festive-gold' : 'text-slate-400'
+              }`}
+            >
+              <User className="h-5 w-5" />
+              <span>{t('nav.profile')}</span>
+            </Link>
+          </div>
+        </nav>
+      )}
     </div>
   );
 }

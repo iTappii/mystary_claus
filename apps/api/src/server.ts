@@ -16,6 +16,9 @@ import { startScheduler, stopScheduler } from './jobs/scheduler.js';
 import { registerAuthRoutes } from './modules/auth/auth.routes.js';
 import { registerProfileRoutes } from './modules/profile/profile.routes.js';
 import { registerGroupRoutes } from './modules/groups/groups.routes.js';
+import { registerMarketplaceRoutes } from './modules/marketplace/marketplace.routes.js';
+import { registerWishlistRoutes } from './modules/wishlist/wishlist.routes.js';
+import { registerAiRoutes } from './modules/ai/ai.routes.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -101,6 +104,9 @@ export async function buildApp() {
   await registerAuthRoutes(app);
   await registerProfileRoutes(app);
   await registerGroupRoutes(app);
+  await registerMarketplaceRoutes(app);
+  await registerWishlistRoutes(app);
+  await registerAiRoutes(app);
 
   return app;
 }

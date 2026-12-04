@@ -11,7 +11,6 @@ import {
   Loader2,
   MapPin,
   MessageCircle,
-  PackageCheck,
   Share2,
   Shuffle,
   Sparkles,
@@ -21,6 +20,7 @@ import {
 import { Currency, formatMoney } from '@mystery-claus/shared';
 import { ApiError, apiRequest } from '../lib/api';
 import { Avatar } from '../components/Avatar';
+import { WishlistTab } from '../components/WishlistTab';
 import { triggerHaptic } from '../lib/telegram';
 
 interface GroupMemberDto {
@@ -120,6 +120,18 @@ export function GroupPage() {
   const [drawing, setDrawing] = useState(false);
   const [drawError, setDrawError] = useState<string | null>(null);
 
+  // AI gift ideas for giver
+  const [aiIdeas, setAiIdeas] = useState<
+    Array<{
+      title: string;
+      approxPrice: string;
+      reason: string;
+      kaspiSearchUrl: string;
+      wbSearchUrl: string;
+    }>
+  >([]);
+  const [loadingIdeas, setLoadingIdeas] = useState(false);
+
   const loadGroup = useCallback(async () => {
     if (!id) return;
     try {
@@ -216,6 +228,27 @@ export function GroupPage() {
       setDrawError(err instanceof ApiError ? err.message : 'Не удалось провести жеребьёвку');
     } finally {
       setDrawing(false);
+    }
+  };
+
+  const handleLoadAiIdeas = async () => {
+    if (!group) return;
+    setLoadingIdeas(true);
+    try {
+      const res = await apiRequest<{
+        ideas: Array<{
+          title: string;
+          approxPrice: string;
+          reason: string;
+          kaspiSearchUrl: string;
+          wbSearchUrl: string;
+        }>;
+      }>(`/api/groups/${group.id}/ai-gift-ideas`, { method: 'POST' });
+      setAiIdeas(res.ideas);
+    } catch (err) {
+      setDrawError(err instanceof ApiError ? err.message : 'Не удалось получить идеи от ИИ');
+    } finally {
+      setLoadingIdeas(false);
     }
   };
 
@@ -678,15 +711,69 @@ export function GroupPage() {
               </p>
             )}
           </div>
+
+          {/* AI Gift Ideas for Giver */}
+          <div className="border-t border-white/10 pt-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-bold text-white">Подсказки подарка от ИИ (DeepSeek)</h3>
+              <button
+                type="button"
+                disabled={loadingIdeas}
+                onClick={handleLoadAiIdeas}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-festive-gold px-3.5 py-2 text-xs font-bold text-winter-950 transition hover:brightness-105 disabled:opacity-60"
+              >
+                {loadingIdeas ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Sparkles className="h-3.5 w-3.5" />
+                )}
+                <span>Подобрать идеи</span>
+              </button>
+            </div>
+
+            {aiIdeas.length > 0 && (
+              <div className="grid gap-3 sm:grid-cols-2">
+                {aiIdeas.map((idea, idx) => (
+                  <div
+                    key={idx}
+                    className="rounded-2xl border border-festive-gold/25 bg-winter-950/60 p-3.5 space-y-1.5"
+                  >
+                    <p className="text-sm font-bold text-white">{idea.title}</p>
+                    <p className="text-xs font-semibold text-festive-gold">{idea.approxPrice}</p>
+                    <p className="text-xs text-slate-300">{idea.reason}</p>
+                    <div className="flex gap-3 pt-1 text-xs font-semibold">
+                      <a
+                        href={idea.kaspiSearchUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-rose-300 hover:underline"
+                      >
+                        Найти на Kaspi →
+                      </a>
+                      <a
+                        href={idea.wbSearchUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-purple-300 hover:underline"
+                      >
+                        Найти на WB →
+                      </a>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       )}
 
-      {/* Placeholders for Phase 3 & Phase 4 tabs */}
+      {/* TAB: MY WISHLIST + DEEPSEEK AI + PVZ */}
       {tab === 'wishlist' && (
-        <div className="glass-card rounded-3xl p-6 text-center text-sm text-slate-300">
-          <PackageCheck className="mx-auto mb-2 h-8 w-8 text-festive-gold" />
-          Модуль ИИ-вишлиста (DeepSeek + Kaspi/WB/Ozon + ПВЗ) подключается в следующей фазе!
-        </div>
+        <WishlistTab
+          groupId={group.id}
+          allowAnonymousDelivery={group.allowAnonymousDelivery}
+          onUpdated={() => void loadGroup()}
+        />
       )}
 
       {tab === 'chat' && (

@@ -4,6 +4,7 @@ import {
   CreateExclusionSchema,
   CreateGroupSchema,
   JoinGroupSchema,
+  UpdateGroupSchema,
 } from '@mystery-claus/shared';
 import { prisma } from '../../lib/prisma.js';
 import { AppError } from '../../lib/errors.js';
@@ -29,9 +30,9 @@ export interface SafeGroupMemberDto {
   isOrganizer: boolean;
   hasWishlist: boolean;
   joinedAt: string;
-  // Independent status flags (never reveal who gifts to whom!)
-  hasBoughtGift: boolean;
-  hasReceivedGift: boolean;
+  // Organizer-only per-member progress flags (omitted for non-organizers to prevent timing correlation)
+  hasBoughtGift?: boolean;
+  hasReceivedGift?: boolean;
 }
 
 /**
@@ -69,6 +70,12 @@ export function serializeGroupForMember(
   currentUserId: string,
 ) {
   const myMember = group.members.find((m) => m.userId === currentUserId);
+  const isOrganizer = group.organizerId === currentUserId;
+
+  const boughtCount = group.members.filter((m) => Boolean(m.givenAssignment?.giftBought)).length;
+  const receivedCount = group.members.filter((m) =>
+    Boolean(m.receivedAssignment?.giftReceived),
+  ).length;
 
   const members: SafeGroupMemberDto[] = group.members.map((m) => {
     const hasWishlist = Boolean(
@@ -87,13 +94,14 @@ export function serializeGroupForMember(
       isOrganizer: m.userId === group.organizerId,
       hasWishlist,
       joinedAt: m.joinedAt.toISOString(),
-      hasBoughtGift: Boolean(m.givenAssignment?.giftBought),
-      hasReceivedGift: Boolean(m.receivedAssignment?.giftReceived),
+      ...(isOrganizer
+        ? {
+            hasBoughtGift: Boolean(m.givenAssignment?.giftBought),
+            hasReceivedGift: Boolean(m.receivedAssignment?.giftReceived),
+          }
+        : {}),
     };
   });
-
-  const boughtCount = members.filter((m) => m.hasBoughtGift).length;
-  const receivedCount = members.filter((m) => m.hasReceivedGift).length;
 
   return {
     id: group.id,
@@ -105,7 +113,7 @@ export function serializeGroupForMember(
     eventDate: group.eventDate.toISOString(),
     allowAnonymousDelivery: group.allowAnonymousDelivery,
     status: group.status,
-    isOrganizer: group.organizerId === currentUserId,
+    isOrganizer,
     myMemberId: myMember?.id ?? null,
     createdAt: group.createdAt.toISOString(),
     members,
@@ -277,6 +285,92 @@ export async function registerGroupRoutes(app: FastifyInstance): Promise<void> {
       }
 
       return { group: serializeGroupForMember(group, userId) };
+    },
+  );
+
+  // Update group settings (organizer only, before draw)
+  app.patch<{ Params: { id: string } }>(
+    '/api/groups/:id',
+    { preHandler: [requireAuth] },
+    async (request) => {
+      const body = UpdateGroupSchema.parse(request.body);
+      const userId = request.currentUser!.id;
+      const groupId = request.params.id;
+
+      const group = await prisma.group.findUnique({ where: { id: groupId } });
+      if (!group) {
+        throw new AppError(404, 'GROUP_NOT_FOUND', 'Group not found');
+      }
+      if (group.organizerId !== userId) {
+        throw new AppError(403, 'FORBIDDEN', 'Only the organizer can update group settings');
+      }
+      if (group.status !== 'OPEN') {
+        throw new AppError(400, 'GROUP_CLOSED', 'Group settings cannot be modified after the draw');
+      }
+
+      const nextDrawAt = body.drawAt ? new Date(body.drawAt) : group.drawAt;
+      const nextEventDate = body.eventDate ? new Date(body.eventDate) : group.eventDate;
+      if (nextEventDate < nextDrawAt) {
+        throw new AppError(400, 'INVALID_DATES', 'Event date must be on or after draw date');
+      }
+
+      const updated = await prisma.group.update({
+        where: { id: groupId },
+        data: {
+          ...(body.title !== undefined ? { title: body.title } : {}),
+          ...(body.budgetAmount !== undefined ? { budgetAmount: body.budgetAmount } : {}),
+          ...(body.currency !== undefined ? { currency: body.currency } : {}),
+          ...(body.drawAt !== undefined ? { drawAt: nextDrawAt } : {}),
+          ...(body.eventDate !== undefined ? { eventDate: nextEventDate } : {}),
+          ...(body.allowAnonymousDelivery !== undefined
+            ? { allowAnonymousDelivery: body.allowAnonymousDelivery }
+            : {}),
+        },
+        include: {
+          members: {
+            orderBy: { joinedAt: 'asc' },
+            include: {
+              user: { select: { displayName: true, avatarUrl: true } },
+              wishlist: { include: { items: { select: { id: true } } } },
+              givenAssignment: { select: { giftBought: true } },
+              receivedAssignment: { select: { giftReceived: true } },
+            },
+          },
+        },
+      });
+
+      return { group: serializeGroupForMember(updated, userId) };
+    },
+  );
+
+  // Leave group (non-organizer member only, before draw)
+  app.post<{ Params: { id: string } }>(
+    '/api/groups/:id/leave',
+    { preHandler: [requireAuth] },
+    async (request, reply) => {
+      const userId = request.currentUser!.id;
+      const groupId = request.params.id;
+
+      const group = await prisma.group.findUnique({ where: { id: groupId } });
+      if (!group) {
+        throw new AppError(404, 'GROUP_NOT_FOUND', 'Group not found');
+      }
+
+      const member = await prisma.groupMember.findUnique({
+        where: { groupId_userId: { groupId, userId } },
+      });
+      if (!member) {
+        throw new AppError(403, 'FORBIDDEN', 'You are not a member of this group');
+      }
+      if (group.organizerId === userId) {
+        throw new AppError(400, 'ORGANIZER_CANNOT_LEAVE', 'Organizer cannot leave their own group');
+      }
+      if (group.status !== 'OPEN') {
+        throw new AppError(400, 'GROUP_CLOSED', 'Cannot leave a group after the draw');
+      }
+
+      await prisma.groupMember.delete({ where: { id: member.id } });
+      return reply.status(204).send();
     },
   );
 

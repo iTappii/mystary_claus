@@ -1,7 +1,8 @@
 import { FormEvent, useCallback, useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { motion } from 'framer-motion';
 import { Camera, Heart, Loader2, Sparkles } from 'lucide-react';
-import { ApiError, apiRequest } from '../lib/api';
+import { ApiError, apiRequest, resolveAssetUrl } from '../lib/api';
 import { Avatar } from './Avatar';
 import { triggerHaptic } from '../lib/telegram';
 
@@ -21,6 +22,7 @@ interface RevealTabProps {
 }
 
 export function RevealTab({ groupId, status, isOrganizer, onRevealed }: RevealTabProps) {
+  const { t } = useTranslation();
   const [mySanta, setMySanta] = useState<{ displayName: string; avatarUrl: string | null } | null>(
     null,
   );
@@ -48,13 +50,15 @@ export function RevealTab({ groupId, status, isOrganizer, onRevealed }: RevealTa
       setMySanta(res.mySanta);
       setPairs(res.pairs);
       if (res.myThankYou?.thankYouText) setThankYouText(res.myThankYou.thankYouText);
-      if (res.myThankYou?.thankYouPhotoUrl) setPhotoPreview(res.myThankYou.thankYouPhotoUrl);
+      if (res.myThankYou?.thankYouPhotoUrl) {
+        setPhotoPreview(resolveAssetUrl(res.myThankYou.thankYouPhotoUrl));
+      }
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Не удалось загрузить раскрытие');
+      setError(err instanceof ApiError ? err.message : t('reveal.loadError'));
     } finally {
       setLoading(false);
     }
-  }, [groupId, status]);
+  }, [groupId, status, t]);
 
   useEffect(() => {
     void loadReveal();
@@ -68,7 +72,7 @@ export function RevealTab({ groupId, status, isOrganizer, onRevealed }: RevealTa
       triggerHaptic('success');
       await onRevealed();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Не удалось открыть раскрытие');
+      setError(err instanceof ApiError ? err.message : t('reveal.triggerError'));
     } finally {
       setTriggering(false);
     }
@@ -99,7 +103,7 @@ export function RevealTab({ groupId, status, isOrganizer, onRevealed }: RevealTa
       setThankYouSaved(true);
       await loadReveal();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Не удалось отправить благодарность');
+      setError(err instanceof ApiError ? err.message : t('reveal.thankYouError'));
     } finally {
       setSubmittingThankYou(false);
     }
@@ -109,10 +113,9 @@ export function RevealTab({ groupId, status, isOrganizer, onRevealed }: RevealTa
     return (
       <div className="glass-card rounded-3xl p-8 text-center space-y-4">
         <div className="text-4xl">🎭</div>
-        <h2 className="text-lg font-extrabold text-white">Раскрытие Тайных Сант</h2>
+        <h2 className="text-lg font-extrabold text-white">{t('reveal.preTitle')}</h2>
         <p className="mx-auto max-w-md text-xs leading-relaxed text-slate-300">
-          В день вручения подарков организатор может открыть раскрытие — каждый увидит праздничную
-          анимацию «кто кому дарил» и сможет оставить благодарность с фото подарка.
+          {t('reveal.preDesc')}
         </p>
 
         {error && (
@@ -133,12 +136,10 @@ export function RevealTab({ groupId, status, isOrganizer, onRevealed }: RevealTa
             ) : (
               <Sparkles className="h-4 w-4" />
             )}
-            <span>Открыть раскрытие для всей группы ✨</span>
+            <span>{t('reveal.openButton')}</span>
           </button>
         ) : (
-          <p className="text-xs font-medium text-festive-gold">
-            Ожидаем, пока организатор откроет раскрытие в день вручения!
-          </p>
+          <p className="text-xs font-medium text-festive-gold">{t('reveal.waitingOrganizer')}</p>
         )}
       </div>
     );
@@ -158,7 +159,7 @@ export function RevealTab({ groupId, status, isOrganizer, onRevealed }: RevealTa
       {mySanta && (
         <div className="glass-card rounded-3xl p-6 text-center">
           <p className="text-xs font-bold uppercase tracking-wider text-festive-gold">
-            Праздничное раскрытие
+            {t('reveal.festiveHeader')}
           </p>
 
           <motion.button
@@ -174,10 +175,8 @@ export function RevealTab({ groupId, status, isOrganizer, onRevealed }: RevealTa
             {!flipped ? (
               <div className="space-y-2 py-4">
                 <div className="text-5xl animate-bounce">🎁</div>
-                <p className="text-base font-extrabold text-white">
-                  Нажми, чтобы узнать своего Тайного Санту!
-                </p>
-                <p className="text-xs text-slate-300">Секрет раскрывается прямо сейчас ✨</p>
+                <p className="text-base font-extrabold text-white">{t('reveal.tapToReveal')}</p>
+                <p className="text-xs text-slate-300">{t('reveal.secretRevealing')}</p>
               </div>
             ) : (
               <motion.div
@@ -194,7 +193,7 @@ export function RevealTab({ groupId, status, isOrganizer, onRevealed }: RevealTa
                   />
                 </div>
                 <p className="text-xs font-semibold text-festive-gold">
-                  Твоим Тайным Сантой был(а):
+                  {t('reveal.yourSantaWas')}
                 </p>
                 <p className="text-2xl font-extrabold text-white">{mySanta.displayName} 🎉</p>
               </motion.div>
@@ -207,7 +206,7 @@ export function RevealTab({ groupId, status, isOrganizer, onRevealed }: RevealTa
       <form onSubmit={handleThankYouSubmit} className="glass-card rounded-3xl p-5 space-y-3">
         <div className="flex items-center gap-2">
           <Heart className="h-4 w-4 text-festive-red" />
-          <h3 className="text-sm font-bold text-white">Поблагодарить своего Санту</h3>
+          <h3 className="text-sm font-bold text-white">{t('reveal.thankYouTitle')}</h3>
         </div>
 
         {error && (
@@ -221,14 +220,14 @@ export function RevealTab({ groupId, status, isOrganizer, onRevealed }: RevealTa
           required
           value={thankYouText}
           onChange={(e) => setThankYouText(e.target.value)}
-          placeholder="Спасибо за супер подарок! Очень порадовал(а)..."
+          placeholder={t('reveal.thankYouPlaceholder')}
           className="w-full rounded-xl border border-white/15 bg-winter-950/70 px-3.5 py-2.5 text-xs text-white placeholder:text-slate-500 focus:border-festive-gold focus:outline-none"
         />
 
         <div className="flex flex-wrap items-center justify-between gap-3">
           <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-white/15 bg-winter-800 px-3.5 py-2 text-xs font-semibold text-slate-200 hover:border-festive-gold/40">
             <Camera className="h-4 w-4 text-festive-gold" />
-            <span>{photoFile ? photoFile.name : 'Прикрепить фото подарка'}</span>
+            <span>{photoFile ? photoFile.name : t('reveal.attachPhoto')}</span>
             <input
               type="file"
               accept="image/*"
@@ -247,14 +246,14 @@ export function RevealTab({ groupId, status, isOrganizer, onRevealed }: RevealTa
             className="inline-flex items-center gap-1.5 rounded-xl bg-festive-red px-4 py-2 text-xs font-bold text-white hover:brightness-110 disabled:opacity-60"
           >
             {submittingThankYou && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-            <span>{thankYouSaved ? 'Отправлено 💝' : 'Отправить благодарность'}</span>
+            <span>{thankYouSaved ? t('reveal.sentThankYou') : t('reveal.sendThankYou')}</span>
           </button>
         </div>
 
         {photoPreview && (
           <img
             src={photoPreview}
-            alt="Gift preview"
+            alt={t('reveal.giftPhotoAlt')}
             className="mt-2 h-36 rounded-2xl object-cover border border-white/10"
           />
         )}
@@ -262,39 +261,46 @@ export function RevealTab({ groupId, status, isOrganizer, onRevealed }: RevealTa
 
       {/* Full Group Exchange Chain & Gratitude Wall */}
       <div className="glass-card rounded-3xl p-5 space-y-3">
-        <h3 className="text-sm font-bold text-white">Кто кому дарил в группе</h3>
+        <h3 className="text-sm font-bold text-white">{t('reveal.chainTitle')}</h3>
         <div className="space-y-3">
-          {pairs.map((p) => (
-            <div
-              key={p.id}
-              className="rounded-2xl border border-white/10 bg-winter-950/60 p-4 space-y-2.5"
-            >
-              <div className="flex flex-wrap items-center gap-2.5 text-sm">
-                <div className="flex items-center gap-2">
-                  <Avatar avatarUrl={p.giver.avatarUrl} name={p.giver.displayName} size="sm" />
-                  <span className="font-bold text-white">{p.giver.displayName}</span>
-                </div>
-                <span className="text-festive-gold font-bold">🎁 →</span>
-                <div className="flex items-center gap-2">
-                  <Avatar avatarUrl={p.receiver.avatarUrl} name={p.receiver.displayName} size="sm" />
-                  <span className="font-bold text-white">{p.receiver.displayName}</span>
-                </div>
-              </div>
-
-              {p.thankYouText && (
-                <div className="rounded-xl border border-festive-gold/20 bg-festive-gold/5 p-3 text-xs text-slate-200">
-                  <p className="italic">«{p.thankYouText}»</p>
-                  {p.thankYouPhotoUrl && (
-                    <img
-                      src={p.thankYouPhotoUrl}
-                      alt="Подарок"
-                      className="mt-2 max-h-48 rounded-xl object-cover"
+          {pairs.map((p) => {
+            const pairPhotoUrl = resolveAssetUrl(p.thankYouPhotoUrl);
+            return (
+              <div
+                key={p.id}
+                className="rounded-2xl border border-white/10 bg-winter-950/60 p-4 space-y-2.5"
+              >
+                <div className="flex flex-wrap items-center gap-2.5 text-sm">
+                  <div className="flex items-center gap-2">
+                    <Avatar avatarUrl={p.giver.avatarUrl} name={p.giver.displayName} size="sm" />
+                    <span className="font-bold text-white">{p.giver.displayName}</span>
+                  </div>
+                  <span className="text-festive-gold font-bold">🎁 →</span>
+                  <div className="flex items-center gap-2">
+                    <Avatar
+                      avatarUrl={p.receiver.avatarUrl}
+                      name={p.receiver.displayName}
+                      size="sm"
                     />
-                  )}
+                    <span className="font-bold text-white">{p.receiver.displayName}</span>
+                  </div>
                 </div>
-              )}
-            </div>
-          ))}
+
+                {p.thankYouText && (
+                  <div className="rounded-xl border border-festive-gold/20 bg-festive-gold/5 p-3 text-xs text-slate-200">
+                    <p className="italic">«{p.thankYouText}»</p>
+                    {pairPhotoUrl && (
+                      <img
+                        src={pairPhotoUrl}
+                        alt={t('reveal.giftPhotoAlt')}
+                        className="mt-2 max-h-48 rounded-xl object-cover"
+                      />
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </div>
       </div>
     </div>

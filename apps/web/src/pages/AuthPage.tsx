@@ -11,7 +11,9 @@ export function AuthPage() {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const redirectTo = searchParams.get('redirect') || '/';
+  const rawRedirect = searchParams.get('redirect') || '/';
+  const redirectTo =
+    rawRedirect.startsWith('/') && !rawRedirect.startsWith('//') ? rawRedirect : '/';
 
   const { user, setSession, loginWithEmail, registerWithEmail } = useAuth();
 
@@ -77,7 +79,7 @@ export function AuthPage() {
       setTgBotUrl(res.botUrl);
       window.open(res.botUrl, '_blank', 'noopener,noreferrer');
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Failed to start Telegram login');
+      setError(err instanceof ApiError ? err.message : t('auth.telegramStartFailed'));
     } finally {
       setTgLoading(false);
     }
@@ -101,7 +103,7 @@ export function AuthPage() {
       }
       navigate(redirectTo, { replace: true });
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Authentication failed');
+      setError(err instanceof ApiError ? err.message : t('auth.authFailed'));
     } finally {
       setSubmitting(false);
     }
@@ -223,7 +225,7 @@ export function AuthPage() {
                   maxLength={60}
                   value={displayName}
                   onChange={(e) => setDisplayName(e.target.value)}
-                  placeholder="Айгерим / Артём"
+                  placeholder={t('auth.displayNamePlaceholder')}
                   className="w-full rounded-xl border border-white/15 bg-winter-950/70 px-3.5 py-2.5 text-sm text-white placeholder:text-slate-500 focus:border-festive-gold focus:outline-none"
                 />
               </div>

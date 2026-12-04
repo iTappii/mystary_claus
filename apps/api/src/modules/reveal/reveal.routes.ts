@@ -1,7 +1,6 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
 import type { FastifyInstance } from 'fastify';
 import { ThankYouSchema } from '@mystery-claus/shared';
@@ -20,6 +19,38 @@ const ALLOWED_IMAGE_MIME: Record<string, string> = {
   'image/webp': '.webp',
   'image/gif': '.gif',
 };
+
+function hasValidImageMagicBytes(buf: Buffer, mime: string): boolean {
+  switch (mime) {
+    case 'image/jpeg':
+      return buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
+    case 'image/png':
+      return (
+        buf.length >= 8 &&
+        buf[0] === 0x89 &&
+        buf[1] === 0x50 &&
+        buf[2] === 0x4e &&
+        buf[3] === 0x47 &&
+        buf[4] === 0x0d &&
+        buf[5] === 0x0a &&
+        buf[6] === 0x1a &&
+        buf[7] === 0x0a
+      );
+    case 'image/gif': {
+      if (buf.length < 6) return false;
+      const header = buf.subarray(0, 6).toString('ascii');
+      return header === 'GIF87a' || header === 'GIF89a';
+    }
+    case 'image/webp':
+      return (
+        buf.length >= 12 &&
+        buf.subarray(0, 4).toString('ascii') === 'RIFF' &&
+        buf.subarray(8, 12).toString('ascii') === 'WEBP'
+      );
+    default:
+      return false;
+  }
+}
 
 export async function registerRevealRoutes(app: FastifyInstance): Promise<void> {
   // Organizer triggers reveal on event day (or anytime for group celebration)
@@ -157,23 +188,61 @@ export async function registerRevealRoutes(app: FastifyInstance): Promise<void> 
           fs.mkdirSync(uploadsDir, { recursive: true });
         }
 
-        for await (const part of request.parts()) {
-          if (part.type === 'field' && part.fieldname === 'thankYouText') {
-            thankYouText = String(part.value || '').trim();
-          } else if (part.type === 'file' && part.fieldname === 'photo') {
-            const ext = ALLOWED_IMAGE_MIME[part.mimetype];
-            if (!ext) {
-              throw new AppError(400, 'INVALID_FILE_TYPE', 'Разрешены только изображения JPG/PNG/WebP/GIF');
+        let uploadedFilePath: string | null = null;
+        try {
+          for await (const part of request.parts()) {
+            if (part.type === 'field' && part.fieldname === 'thankYouText') {
+              thankYouText = String(part.value || '').trim();
+            } else if (part.type === 'file' && part.fieldname === 'photo') {
+              const ext = ALLOWED_IMAGE_MIME[part.mimetype];
+              if (!ext) {
+                part.file.resume();
+                throw new AppError(
+                  400,
+                  'INVALID_FILE_TYPE',
+                  'Разрешены только изображения JPG/PNG/WebP/GIF',
+                );
+              }
+              const chunks: Buffer[] = [];
+              for await (const chunk of part.file) {
+                chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+              }
+              if (part.file.truncated) {
+                throw new AppError(413, 'FILE_TOO_LARGE', 'Размер фото не должен превышать 5 МБ');
+              }
+              const fileBuffer = Buffer.concat(chunks);
+              if (!hasValidImageMagicBytes(fileBuffer, part.mimetype)) {
+                throw new AppError(
+                  400,
+                  'INVALID_FILE_TYPE',
+                  'Файл не является корректным изображением JPG/PNG/WebP/GIF',
+                );
+              }
+              const fileName = `gift-${crypto.randomBytes(12).toString('hex')}${ext}`;
+              const filePath = path.join(uploadsDir, fileName);
+              await fs.promises.writeFile(filePath, fileBuffer);
+              uploadedFilePath = filePath;
+              thankYouPhotoUrl = `/uploads/${fileName}`;
+            } else if (part.type === 'file') {
+              part.file.resume();
             }
-            const fileName = `gift-${crypto.randomBytes(12).toString('hex')}${ext}`;
-            const filePath = path.join(uploadsDir, fileName);
-            await pipeline(part.file, fs.createWriteStream(filePath));
-            thankYouPhotoUrl = `/uploads/${fileName}`;
           }
-        }
 
-        if (!thankYouText) {
-          throw new AppError(400, 'VALIDATION_ERROR', 'Напишите хотя бы пару слов благодарности');
+          if (!thankYouText) {
+            throw new AppError(400, 'VALIDATION_ERROR', 'Напишите хотя бы пару слов благодарности');
+          }
+          if (thankYouText.length > 1500) {
+            throw new AppError(
+              400,
+              'VALIDATION_ERROR',
+              'Текст благодарности слишком длинный (максимум 1500 символов)',
+            );
+          }
+        } catch (err) {
+          if (uploadedFilePath) {
+            await fs.promises.unlink(uploadedFilePath).catch(() => {});
+          }
+          throw err;
         }
       } else {
         const parsed = ThankYouSchema.parse(request.body);

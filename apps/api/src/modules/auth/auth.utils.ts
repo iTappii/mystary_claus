@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import jwt from 'jsonwebtoken';
 import type { FastifyReply } from 'fastify';
 import type { User } from '@prisma/client';
-import { env } from '../config/env.js';
+import { env } from '../../config/env.js';
 
 export const SESSION_COOKIE_NAME = 'mc_token';
 
@@ -81,12 +81,11 @@ export function verifyTelegramWebAppInitData(
   if (!hash) return null;
 
   const authDateRaw = params.get('auth_date');
-  if (authDateRaw) {
-    const authDate = Number(authDateRaw);
-    const nowSec = Math.floor(Date.now() / 1000);
-    if (!Number.isFinite(authDate) || nowSec - authDate > 86_400) {
-      return null;
-    }
+  if (!authDateRaw) return null;
+  const authDate = Number(authDateRaw);
+  const nowSec = Math.floor(Date.now() / 1000);
+  if (!Number.isFinite(authDate) || nowSec - authDate > 86_400 || authDate - nowSec > 300) {
+    return null;
   }
 
   params.delete('hash');

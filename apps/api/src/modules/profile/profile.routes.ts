@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { UpdateProfileSchema } from '@mystery-claus/shared';
 import { prisma } from '../../lib/prisma.js';
+import { getIO } from '../../lib/socket.js';
 import { requireAuth } from '../auth/auth.middleware.js';
 import { clearSessionCookie, serializeUser } from '../auth/auth.utils.js';
 
@@ -76,6 +77,7 @@ export async function registerProfileRoutes(app: FastifyInstance): Promise<void>
       }
     });
 
+    getIO()?.in(`user:${userId}`).disconnectSockets(true);
     clearSessionCookie(reply);
     return reply.status(204).send();
   });

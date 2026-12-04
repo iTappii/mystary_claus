@@ -106,11 +106,12 @@ export async function startTelegramBot(): Promise<void> {
       }
     }
 
+    const primaryAppUrl = env.APP_PUBLIC_URL.split(',')[0].trim().replace(/\/$/, '');
     const keyboard = new InlineKeyboard();
-    if (env.APP_PUBLIC_URL.startsWith('https://')) {
-      keyboard.webApp('🎁 Открыть Mystery Claus', env.APP_PUBLIC_URL);
+    if (primaryAppUrl.startsWith('https://')) {
+      keyboard.webApp('🎁 Открыть Mystery Claus', primaryAppUrl);
     } else {
-      keyboard.url('🎁 Открыть Mystery Claus', env.APP_PUBLIC_URL);
+      keyboard.url('🎁 Открыть Mystery Claus', primaryAppUrl);
     }
 
     await ctx.reply(

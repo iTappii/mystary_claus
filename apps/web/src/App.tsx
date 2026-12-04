@@ -2,6 +2,7 @@ import { ReactNode, useEffect } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { Loader2 } from 'lucide-react';
 import { Layout } from './components/Layout';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { NotificationProvider } from './context/NotificationContext';
 import { AuthPage } from './pages/AuthPage';
@@ -42,57 +43,59 @@ export function App() {
       <AuthProvider>
         <NotificationProvider>
           <Layout>
-            <Routes>
-              <Route path="/auth" element={<AuthPage />} />
-              <Route
-                path="/"
-                element={
-                  <RequireAuth>
-                    <DashboardPage />
-                  </RequireAuth>
-                }
-              />
-              <Route
-                path="/join/:code"
-                element={
-                  <RequireAuth>
-                    <JoinGroupPage />
-                  </RequireAuth>
-                }
-              />
-              <Route
-                path="/groups/:id"
-                element={
-                  <RequireAuth>
-                    <GroupPage />
-                  </RequireAuth>
-                }
-              />
-              <Route
-                path="/notifications"
-                element={
-                  <RequireAuth>
-                    <NotificationsPage />
-                  </RequireAuth>
-                }
-              />
-              <Route
-                path="/profile"
-                element={
-                  <RequireAuth>
-                    <ProfilePage />
-                  </RequireAuth>
-                }
-              />
-              <Route
-                path="*"
-                element={
-                  <RequireAuth>
-                    <Navigate to="/" replace />
-                  </RequireAuth>
-                }
-              />
-            </Routes>
+            <ErrorBoundary>
+              <Routes>
+                <Route path="/auth" element={<AuthPage />} />
+                <Route
+                  path="/"
+                  element={
+                    <RequireAuth>
+                      <DashboardPage />
+                    </RequireAuth>
+                  }
+                />
+                <Route
+                  path="/join/:code"
+                  element={
+                    <RequireAuth>
+                      <JoinGroupPage />
+                    </RequireAuth>
+                  }
+                />
+                <Route
+                  path="/groups/:id"
+                  element={
+                    <RequireAuth>
+                      <GroupPage />
+                    </RequireAuth>
+                  }
+                />
+                <Route
+                  path="/notifications"
+                  element={
+                    <RequireAuth>
+                      <NotificationsPage />
+                    </RequireAuth>
+                  }
+                />
+                <Route
+                  path="/profile"
+                  element={
+                    <RequireAuth>
+                      <ProfilePage />
+                    </RequireAuth>
+                  }
+                />
+                <Route
+                  path="*"
+                  element={
+                    <RequireAuth>
+                      <Navigate to="/" replace />
+                    </RequireAuth>
+                  }
+                />
+              </Routes>
+            </ErrorBoundary>
           </Layout>
         </NotificationProvider>
       </AuthProvider>

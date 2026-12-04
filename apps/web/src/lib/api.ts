@@ -1,5 +1,17 @@
 const API_BASE = import.meta.env.VITE_API_URL || '';
 
+export function resolveAssetUrl(url: string | null | undefined): string | null {
+  if (!url) return null;
+  if (url.startsWith('/uploads/')) {
+    return `${API_BASE}${url}`;
+  }
+  return url;
+}
+
+export function isSafeHttpUrl(url: string | null | undefined): url is string {
+  return Boolean(url && (url.startsWith('http://') || url.startsWith('https://')));
+}
+
 export class ApiError extends Error {
   public readonly status: number;
   public readonly code: string;

@@ -66,7 +66,7 @@ export function ProfilePage() {
       setSavedNotice(true);
       window.setTimeout(() => setSavedNotice(false), 3000);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Failed to update profile');
+      setError(err instanceof ApiError ? err.message : t('profile.updateFailed'));
     } finally {
       setSaving(false);
     }
@@ -82,7 +82,7 @@ export function ProfilePage() {
       setLinkUrl(res.botUrl);
       window.open(res.botUrl, '_blank', 'noopener,noreferrer');
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Could not start Telegram link');
+      setError(err instanceof ApiError ? err.message : t('profile.telegramLinkFailed'));
     } finally {
       setLinking(false);
     }
@@ -99,7 +99,7 @@ export function ProfilePage() {
       await deleteAccount();
       navigate('/auth', { replace: true });
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Failed to delete account');
+      setError(err instanceof ApiError ? err.message : t('profile.deleteFailed'));
       setDeleting(false);
       setConfirmDeleteOpen(false);
     }

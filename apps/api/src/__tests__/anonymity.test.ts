@@ -49,9 +49,11 @@ describe('Group serialization anonymity guarantees', () => {
     const payload = serializeGroupForMember(mockGroup, 'user_org');
     const serialized = JSON.stringify(payload);
 
-    // Organizer flag & aggregate progress are accurate
+    // Organizer flag, per-member progress & aggregate progress are accurate
     expect(payload.isOrganizer).toBe(true);
     expect(payload.progress).toEqual({ total: 3, bought: 2, received: 1 });
+    expect(payload.members[0].hasBoughtGift).toBe(true);
+    expect(payload.members[1].hasReceivedGift).toBe(true);
 
     // Strictly zero pairing keys exist anywhere in the API payload
     expect(serialized).not.toContain('receiverMemberId');
@@ -59,5 +61,14 @@ describe('Group serialization anonymity guarantees', () => {
     expect(serialized).not.toContain('givenAssignment');
     expect(serialized).not.toContain('receivedAssignment');
     expect(serialized).not.toContain('assignmentId');
+
+    // Non-organizer members do NOT receive per-member bought/received flags (prevents timing correlation)
+    const memberPayload = serializeGroupForMember(mockGroup, 'user_2');
+    expect(memberPayload.isOrganizer).toBe(false);
+    expect(memberPayload.progress).toEqual({ total: 3, bought: 2, received: 1 });
+    for (const m of memberPayload.members) {
+      expect(m.hasBoughtGift).toBeUndefined();
+      expect(m.hasReceivedGift).toBeUndefined();
+    }
   });
 });

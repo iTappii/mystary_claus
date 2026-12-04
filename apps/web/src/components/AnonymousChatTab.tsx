@@ -1,6 +1,8 @@
 import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Gift, Loader2, Send, ShieldCheck } from 'lucide-react';
 import { ApiError, apiRequest } from '../lib/api';
+import { getDateLocale } from '../lib/i18n';
 import { getSocket } from '../lib/socket';
 import { Avatar } from './Avatar';
 
@@ -18,23 +20,63 @@ interface ChatPeerDto {
   isAnonymous: boolean;
 }
 
+export interface ChatUnreadCounts {
+  recipient: number;
+  santa: number;
+  total: number;
+}
+
 interface AnonymousChatTabProps {
   groupId: string;
   initialChannel?: 'recipient' | 'santa';
+  onUnreadChange?: (counts: ChatUnreadCounts) => void;
 }
 
 export function AnonymousChatTab({
   groupId,
   initialChannel = 'recipient',
+  onUnreadChange,
 }: AnonymousChatTabProps) {
+  const { t, i18n } = useTranslation();
+  const dateLocale = getDateLocale(i18n.language);
+
   const [channel, setChannel] = useState<'recipient' | 'santa'>(initialChannel);
   const [peer, setPeer] = useState<ChatPeerDto | null>(null);
   const [messages, setMessages] = useState<ChatMessageDto[]>([]);
+  const [unread, setUnread] = useState<ChatUnreadCounts>({ recipient: 0, santa: 0, total: 0 });
   const [loading, setLoading] = useState(true);
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
+
+  // Sync channel when initialChannel prop changes (e.g. clicking a live notification toast)
+  useEffect(() => {
+    setChannel(initialChannel);
+  }, [initialChannel]);
+
+  const loadUnread = useCallback(async () => {
+    try {
+      const res = await apiRequest<{
+        recipient?: number;
+        santa?: number;
+        total?: number;
+        unread?: { recipient?: number; santa?: number; total?: number };
+      }>(`/api/groups/${groupId}/chat/unread`);
+      const data = res?.unread ?? res;
+      const recipient = Number(data?.recipient ?? 0) || 0;
+      const santa = Number(data?.santa ?? 0) || 0;
+      const next: ChatUnreadCounts = {
+        recipient,
+        santa,
+        total: Number(data?.total ?? recipient + santa) || 0,
+      };
+      setUnread(next);
+      onUnreadChange?.(next);
+    } catch {
+      // Unread endpoint is optional / best-effort
+    }
+  }, [groupId, onUnreadChange]);
 
   const loadMessages = useCallback(async () => {
     setLoading(true);
@@ -46,12 +88,13 @@ export function AnonymousChatTab({
       }>(`/api/groups/${groupId}/chat/${channel}`);
       setPeer(res.peer);
       setMessages(res.messages);
+      await loadUnread();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Не удалось загрузить чат');
+      setError(err instanceof ApiError ? err.message : t('chat.loadError'));
     } finally {
       setLoading(false);
     }
-  }, [groupId, channel]);
+  }, [groupId, channel, loadUnread, t]);
 
   useEffect(() => {
     void loadMessages();
@@ -66,10 +109,21 @@ export function AnonymousChatTab({
       channel: 'recipient' | 'santa';
       message: ChatMessageDto;
     }) => {
-      if (payload.groupId === groupId && payload.channel === channel) {
+      if (payload.groupId !== groupId) return;
+      if (payload.channel === channel) {
         setMessages((prev) =>
           prev.some((m) => m.id === payload.message.id) ? prev : [...prev, payload.message],
         );
+      } else {
+        setUnread((prev) => {
+          const next: ChatUnreadCounts = {
+            recipient: prev.recipient + (payload.channel === 'recipient' ? 1 : 0),
+            santa: prev.santa + (payload.channel === 'santa' ? 1 : 0),
+            total: prev.total + 1,
+          };
+          onUnreadChange?.(next);
+          return next;
+        });
       }
     };
 
@@ -77,7 +131,7 @@ export function AnonymousChatTab({
     return () => {
       sock.off('chat:message', handleIncoming);
     };
-  }, [groupId, channel]);
+  }, [groupId, channel, onUnreadChange]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -99,11 +153,17 @@ export function AnonymousChatTab({
       setMessages((prev) => [...prev, res.message]);
       setText('');
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Не удалось отправить сообщение');
+      setError(err instanceof ApiError ? err.message : t('chat.sendError'));
     } finally {
       setSending(false);
     }
   };
+
+  const peerDisplayName =
+    channel === 'santa' && peer?.isAnonymous
+      ? t('chat.defaultSantaName')
+      : peer?.displayName ||
+        (channel === 'santa' ? t('chat.defaultSantaName') : t('chat.defaultRecipientName'));
 
   return (
     <div className="space-y-4">
@@ -119,7 +179,12 @@ export function AnonymousChatTab({
           }`}
         >
           <Gift className="h-4 w-4 text-sky-300" />
-          <span>Мой получатель</span>
+          <span>{t('chat.channelRecipient')}</span>
+          {unread.recipient > 0 && (
+            <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-festive-red px-1 text-[10px] font-bold text-white">
+              {unread.recipient > 9 ? '9+' : unread.recipient}
+            </span>
+          )}
         </button>
 
         <button
@@ -132,7 +197,12 @@ export function AnonymousChatTab({
           }`}
         >
           <span className="text-base">🎅</span>
-          <span>Мой Тайный Санта</span>
+          <span>{t('chat.channelSanta')}</span>
+          {unread.santa > 0 && (
+            <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-festive-red px-1 text-[10px] font-bold text-white">
+              {unread.santa > 9 ? '9+' : unread.santa}
+            </span>
+          )}
         </button>
       </div>
 
@@ -147,15 +217,11 @@ export function AnonymousChatTab({
           }`}
         >
           <div className="flex items-center gap-3">
-            <Avatar avatarUrl={peer?.avatarUrl} name={peer?.displayName} size="md" />
+            <Avatar avatarUrl={peer?.avatarUrl} name={peerDisplayName} size="md" />
             <div>
-              <p className="text-sm font-bold text-white">
-                {peer?.displayName || (channel === 'santa' ? 'Тайный Санта' : 'Получатель')}
-              </p>
+              <p className="text-sm font-bold text-white">{peerDisplayName}</p>
               <p className="text-[11px] text-slate-300">
-                {channel === 'recipient'
-                  ? 'Вы пишете ему как «Тайный Санта» — он не знает, кто вы'
-                  : 'Анонимный чат — личность вашего Тайного Санты скрыта'}
+                {channel === 'recipient' ? t('chat.bannerRecipient') : t('chat.bannerSanta')}
               </p>
             </div>
           </div>
@@ -177,9 +243,7 @@ export function AnonymousChatTab({
             <div className="flex h-full flex-col items-center justify-center text-center text-xs text-slate-400 px-6">
               <p className="text-2xl mb-2">{channel === 'santa' ? '🎅' : '🎁'}</p>
               <p>
-                {channel === 'recipient'
-                  ? 'Напишите получателю, чтобы уточнить размер, цвет или удобный ПВЗ — он увидит сообщение от «Тайного Санты»!'
-                  : 'Здесь можно задать вопрос или оставить подсказку своему Тайному Санте.'}
+                {channel === 'recipient' ? t('chat.emptyRecipient') : t('chat.emptySanta')}
               </p>
             </div>
           ) : (
@@ -198,7 +262,7 @@ export function AnonymousChatTab({
                       m.isMine ? 'text-winter-900/70 text-right' : 'text-slate-400'
                     }`}
                   >
-                    {new Date(m.createdAt).toLocaleTimeString('ru-RU', {
+                    {new Date(m.createdAt).toLocaleTimeString(dateLocale, {
                       hour: '2-digit',
                       minute: '2-digit',
                     })}
@@ -215,7 +279,7 @@ export function AnonymousChatTab({
             type="text"
             value={text}
             onChange={(e) => setText(e.target.value)}
-            placeholder="Написать анонимное сообщение..."
+            placeholder={t('chat.inputPlaceholder')}
             className="flex-1 rounded-xl border border-white/15 bg-winter-950/70 px-3.5 py-2.5 text-xs text-white placeholder:text-slate-500 focus:border-festive-gold focus:outline-none"
           />
           <button

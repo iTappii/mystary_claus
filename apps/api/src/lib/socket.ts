@@ -2,6 +2,7 @@ import type { Server as HttpServer } from 'node:http';
 import { Server as SocketIOServer } from 'socket.io';
 import jwt from 'jsonwebtoken';
 import { env } from '../config/env.js';
+import { prisma } from './prisma.js';
 
 let io: SocketIOServer | null = null;
 
@@ -17,7 +18,7 @@ export function initSocket(httpServer: HttpServer): SocketIOServer {
     },
   });
 
-  io.use((socket, next) => {
+  io.use(async (socket, next) => {
     const token =
       (socket.handshake.auth?.token as string | undefined) ||
       extractCookie(socket.handshake.headers.cookie, 'mc_token');
@@ -28,7 +29,14 @@ export function initSocket(httpServer: HttpServer): SocketIOServer {
 
     try {
       const payload = jwt.verify(token, env.JWT_SECRET) as JwtPayload;
-      socket.data.userId = payload.sub;
+      const user = await prisma.user.findUnique({
+        where: { id: payload.sub },
+        select: { id: true, isDeleted: true },
+      });
+      if (!user || user.isDeleted) {
+        return next(new Error('UNAUTHORIZED'));
+      }
+      socket.data.userId = user.id;
       return next();
     } catch {
       return next(new Error('UNAUTHORIZED'));

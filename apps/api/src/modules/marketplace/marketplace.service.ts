@@ -1,3 +1,5 @@
+import dns from 'node:dns/promises';
+import net from 'node:net';
 import type { Currency } from '@mystery-claus/shared';
 
 export interface ParsedMarketplaceProduct {
@@ -10,8 +12,128 @@ export interface ParsedMarketplaceProduct {
   partial: boolean;
 }
 
+const MAX_REDIRECTS = 3;
+const MAX_BODY_BYTES = 220_000;
+const SSRF_ERROR_CODES = new Set(['INVALID_URL', 'INVALID_PROTOCOL', 'FORBIDDEN_HOST']);
+
 const PRIVATE_HOST_REGEX =
-  /^(localhost|127\.|10\.|192\.168\.|169\.254\.|0\.|\[::1\]|172\.(1[6-9]|2\d|3[0-1])\.)/i;
+  /^(localhost|127\.|10\.|192\.168\.|169\.254\.|0\.|\[::1\]|\[(?:fc|fd|fe80:|::ffff:)|172\.(1[6-9]|2\d|3[0-1])\.)|\.(localhost|local|internal)\.?$/i;
+
+function isPrivateIpv4(ip: string): boolean {
+  const parts = ip.split('.').map(Number);
+  if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) {
+    return true;
+  }
+  const [a, b, c] = parts;
+  if (a === 0) return true; // 0.0.0.0/8
+  if (a === 10) return true; // 10.0.0.0/8
+  if (a === 100 && b >= 64 && b <= 127) return true; // 100.64.0.0/10 (CGNAT)
+  if (a === 127) return true; // 127.0.0.0/8 (loopback)
+  if (a === 169 && b === 254) return true; // 169.254.0.0/16 (link-local / cloud metadata)
+  if (a === 172 && b >= 16 && b <= 31) return true; // 172.16.0.0/12
+  if (a === 192 && b === 0 && (c === 0 || c === 2)) return true;
+  if (a === 192 && b === 168) return true; // 192.168.0.0/16
+  if (a === 198 && (b === 18 || b === 19)) return true; // 198.18.0.0/15
+  if (a >= 224) return true; // Multicast & reserved
+  return false;
+}
+
+export function isPrivateIp(rawAddress: string): boolean {
+  const addr = rawAddress.replace(/^\[|\]$/g, '').split('%')[0].toLowerCase();
+  if (net.isIPv4(addr)) {
+    return isPrivateIpv4(addr);
+  }
+  if (!net.isIPv6(addr)) {
+    return true;
+  }
+  if (addr === '::' || addr === '::1') return true;
+  if (addr.startsWith('::ffff:')) {
+    const tail = addr.slice('::ffff:'.length);
+    if (net.isIPv4(tail)) {
+      return isPrivateIpv4(tail);
+    }
+    const hexParts = tail.split(':');
+    if (hexParts.length === 2) {
+      const hi = Number.parseInt(hexParts[0], 16);
+      const lo = Number.parseInt(hexParts[1], 16);
+      if (Number.isFinite(hi) && Number.isFinite(lo)) {
+        const v4 = `${(hi >> 8) & 255}.${hi & 255}.${(lo >> 8) & 255}.${lo & 255}`;
+        return isPrivateIpv4(v4);
+      }
+    }
+    return true;
+  }
+  // Unique local (fc00::/7), link-local (fe80::/10), multicast (ff00::/8), discard (100::/64)
+  if (/^(fc|fd|fe[89ab]|ff|0{0,4}:0{0,4}:|100::)/i.test(addr)) {
+    return true;
+  }
+  return false;
+}
+
+async function assertSafePublicUrl(urlObj: URL): Promise<void> {
+  if (urlObj.protocol !== 'http:' && urlObj.protocol !== 'https:') {
+    throw new Error('INVALID_PROTOCOL');
+  }
+
+  if (PRIVATE_HOST_REGEX.test(urlObj.hostname)) {
+    throw new Error('FORBIDDEN_HOST');
+  }
+
+  const host = urlObj.hostname.replace(/^\[|\]$/g, '');
+  if (net.isIP(host)) {
+    if (isPrivateIp(host)) {
+      throw new Error('FORBIDDEN_HOST');
+    }
+    return;
+  }
+
+  let records: Array<{ address: string; family: number }>;
+  try {
+    records = await dns.lookup(host, { all: true });
+  } catch {
+    throw new Error('DNS_LOOKUP_FAILED');
+  }
+
+  if (records.length === 0 || records.some((r) => isPrivateIp(r.address))) {
+    throw new Error('FORBIDDEN_HOST');
+  }
+}
+
+async function readBodyLimited(response: Response, maxBytes: number): Promise<string> {
+  const reader = response.body?.getReader();
+  if (!reader) return '';
+  const chunks: Uint8Array[] = [];
+  let totalBytes = 0;
+
+  try {
+    while (totalBytes < maxBytes) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+
+      const remaining = maxBytes - totalBytes;
+      if (value.byteLength > remaining) {
+        chunks.push(value.subarray(0, remaining));
+        totalBytes += remaining;
+        await reader.cancel().catch(() => {});
+        break;
+      }
+
+      chunks.push(value);
+      totalBytes += value.byteLength;
+    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  const merged = new Uint8Array(totalBytes);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder('utf-8', { fatal: false }).decode(merged);
+}
 
 export function detectMarketplace(hostname: string): 'kaspi' | 'wildberries' | 'ozon' | 'other' {
   const h = hostname.toLowerCase();
@@ -125,9 +247,9 @@ async function tryParseWildberriesApi(
   const nmId = match[1];
   const curr = preferredCurrency === 'RUB' ? 'rub' : 'kzt';
 
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5000);
   try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 5000);
     const res = await fetch(
       `https://card.wb.ru/cards/v2/detail?appType=1&curr=${curr}&dest=-1257786&nm=${nmId}`,
       {
@@ -135,7 +257,6 @@ async function tryParseWildberriesApi(
         headers: { 'User-Agent': 'Mozilla/5.0 (compatible; MysteryClausBot/1.0)' },
       },
     );
-    clearTimeout(timer);
 
     if (!res.ok) return null;
     const json = (await res.json()) as {
@@ -167,6 +288,8 @@ async function tryParseWildberriesApi(
     };
   } catch {
     return null;
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -192,28 +315,72 @@ export async function parseMarketplaceUrl(
   const marketplace = detectMarketplace(urlObj.hostname);
   const fallbackTitle = titleFromUrlSlug(urlObj, marketplace);
 
+  try {
+    await assertSafePublicUrl(urlObj);
+  } catch (err) {
+    if (err instanceof Error && SSRF_ERROR_CODES.has(err.message)) {
+      throw err;
+    }
+    return {
+      title: fallbackTitle,
+      price: null,
+      currency: marketplace === 'kaspi' ? 'KZT' : defaultCurrency,
+      imageUrl: null,
+      marketplace,
+      url: urlObj.toString(),
+      partial: true,
+    };
+  }
+
   // Wildberries public card endpoint is fast and reliable
   if (marketplace === 'wildberries') {
     const wbParsed = await tryParseWildberriesApi(urlObj, defaultCurrency);
     if (wbParsed) return wbParsed;
   }
 
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5500);
   try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 5500);
-    const response = await fetch(urlObj.toString(), {
-      signal: controller.signal,
-      redirect: 'follow',
-      headers: {
-        'User-Agent':
-          'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
-        Accept: 'text/html,application/xhtml+xml',
-        'Accept-Language': 'ru-RU,ru;q=0.9,en;q=0.8',
-      },
-    });
-    clearTimeout(timer);
+    let currentUrl = urlObj;
+    let response: Response | null = null;
 
-    if (!response.ok) {
+    for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+      if (hop > 0) {
+        await assertSafePublicUrl(currentUrl);
+      }
+
+      const res = await fetch(currentUrl.toString(), {
+        signal: controller.signal,
+        redirect: 'manual',
+        headers: {
+          'User-Agent':
+            'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+          Accept: 'text/html,application/xhtml+xml',
+          'Accept-Language': 'ru-RU,ru;q=0.9,en;q=0.8',
+        },
+      });
+
+      if (res.status >= 300 && res.status < 400) {
+        const location = res.headers.get('location');
+        await res.body?.cancel().catch(() => {});
+        if (!location || hop === MAX_REDIRECTS) {
+          response = null;
+          break;
+        }
+        try {
+          currentUrl = new URL(location, currentUrl);
+        } catch {
+          throw new Error('INVALID_URL');
+        }
+        continue;
+      }
+
+      response = res;
+      break;
+    }
+
+    if (!response || !response.ok) {
+      await response?.body?.cancel().catch(() => {});
       return {
         title: fallbackTitle,
         price: null,
@@ -225,7 +392,7 @@ export async function parseMarketplaceUrl(
       };
     }
 
-    const html = (await response.text()).slice(0, 220_000);
+    const html = await readBodyLimited(response, MAX_BODY_BYTES);
     const ld = parseJsonLdProduct(html);
     const ogTitle = parseMetaTag(html, 'og:title');
     const ogImage = parseMetaTag(html, 'og:image');
@@ -254,7 +421,10 @@ export async function parseMarketplaceUrl(
       url: urlObj.toString(),
       partial: isBlockedPage || price === null,
     };
-  } catch {
+  } catch (err) {
+    if (err instanceof Error && SSRF_ERROR_CODES.has(err.message)) {
+      throw err;
+    }
     return {
       title: fallbackTitle,
       price: null,
@@ -264,5 +434,7 @@ export async function parseMarketplaceUrl(
       url: urlObj.toString(),
       partial: true,
     };
+  } finally {
+    clearTimeout(timer);
   }
 }

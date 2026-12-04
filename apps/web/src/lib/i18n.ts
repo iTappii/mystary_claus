@@ -27,4 +27,10 @@ export function setLocale(locale: 'ru' | 'kk' | 'en'): void {
   }
 }
 
+export function getDateLocale(lang?: string): string {
+  if (lang === 'kk') return 'kk-KZ';
+  if (lang === 'en') return 'en-US';
+  return 'ru-RU';
+}
+
 export default i18n;

@@ -125,7 +125,7 @@ export function Layout({ children }: LayoutProps) {
                   onClick={dismissToast}
                   className="mt-1.5 inline-block text-xs font-bold text-sky-300 underline"
                 >
-                  Открыть →
+                  {t('nav.openToast')}
                 </Link>
               )}
             </div>
@@ -145,7 +145,7 @@ export function Layout({ children }: LayoutProps) {
       </main>
 
       {user && (
-        <nav className="fixed bottom-0 inset-x-0 z-30 border-t border-festive-gold/15 bg-winter-900/90 backdrop-blur-md sm:hidden">
+        <nav className="fixed bottom-0 inset-x-0 z-30 border-t border-festive-gold/15 bg-winter-900/90 pb-[env(safe-area-inset-bottom)] backdrop-blur-md sm:hidden">
           <div className="grid grid-cols-3 py-2 text-xs">
             <Link
               to="/"

@@ -1,5 +1,6 @@
 import { FormEvent, useCallback, useEffect, useState } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
 import {
   ArrowLeft,
   Ban,
@@ -10,16 +11,20 @@ import {
   Crown,
   Gift,
   Loader2,
+  LogOut,
   MapPin,
   MessageCircle,
   Package,
   PartyPopper,
+  Pencil,
+  Send,
   Share2,
   Shuffle,
   Sparkles,
   Trash2,
   Truck,
   Users,
+  X,
 } from 'lucide-react';
 import {
   Currency,
@@ -27,10 +32,12 @@ import {
   DeliveryStatus,
   formatMoney,
 } from '@mystery-claus/shared';
-import { ApiError, apiRequest } from '../lib/api';
+import { ApiError, apiRequest, isSafeHttpUrl } from '../lib/api';
+import { getDateLocale } from '../lib/i18n';
+import { getSocket } from '../lib/socket';
 import { Avatar } from '../components/Avatar';
 import { WishlistTab } from '../components/WishlistTab';
-import { AnonymousChatTab } from '../components/AnonymousChatTab';
+import { AnonymousChatTab, type ChatUnreadCounts } from '../components/AnonymousChatTab';
 import { RevealTab } from '../components/RevealTab';
 import { triggerHaptic } from '../lib/telegram';
 
@@ -41,8 +48,8 @@ interface GroupMemberDto {
   avatarUrl: string | null;
   isOrganizer: boolean;
   hasWishlist: boolean;
-  hasBoughtGift: boolean;
-  hasReceivedGift: boolean;
+  hasBoughtGift?: boolean;
+  hasReceivedGift?: boolean;
 }
 
 interface GroupDetailDto {
@@ -118,18 +125,30 @@ interface MyIncomingDto {
 
 type GroupTab = 'members' | 'wishlist' | 'recipient' | 'chat' | 'reveal';
 
-const DELIVERY_STATUS_LABELS: Record<DeliveryStatus, string> = {
-  NONE: 'Не отправлено',
-  PREPARING: 'Готовится к отправке',
-  SHIPPED: 'В пути в ПВЗ 🚚',
-  READY_FOR_PICKUP: 'Прибыло в ПВЗ — можно забирать! 📦',
-  DELIVERED: 'Доставлено ✅',
-};
+const VALID_TABS: readonly GroupTab[] = ['members', 'wishlist', 'recipient', 'chat', 'reveal'];
+
+function parseTabParam(raw: string | null): GroupTab | null {
+  if (raw && (VALID_TABS as readonly string[]).includes(raw)) {
+    return raw as GroupTab;
+  }
+  return null;
+}
+
+function toDateTimeLocal(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
 
 export function GroupPage() {
+  const { t, i18n } = useTranslation();
+  const dateLocale = getDateLocale(i18n.language);
+  const navigate = useNavigate();
+
   const { id } = useParams<{ id: string }>();
   const [searchParams] = useSearchParams();
-  const initialTabParam = searchParams.get('tab') as GroupTab | null;
+  const tabParam = parseTabParam(searchParams.get('tab'));
   const initialChannelParam =
     searchParams.get('channel') === 'santa' ? 'santa' : 'recipient';
 
@@ -137,9 +156,14 @@ export function GroupPage() {
   const [exclusions, setExclusions] = useState<ExclusionDto[]>([]);
   const [assignment, setAssignment] = useState<MyAssignmentDto | null>(null);
   const [incoming, setIncoming] = useState<MyIncomingDto | null>(null);
+  const [chatUnread, setChatUnread] = useState<ChatUnreadCounts>({
+    recipient: 0,
+    santa: 0,
+    total: 0,
+  });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [tab, setTab] = useState<GroupTab>(initialTabParam || 'members');
+  const [tab, setTab] = useState<GroupTab>(tabParam || 'members');
 
   const [copiedCode, setCopiedCode] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
@@ -154,6 +178,22 @@ export function GroupPage() {
   // Draw state
   const [drawing, setDrawing] = useState(false);
   const [drawError, setDrawError] = useState<string | null>(null);
+
+  // Edit group modal state (organizer only, OPEN status)
+  const [editOpen, setEditOpen] = useState(false);
+  const [editTitle, setEditTitle] = useState('');
+  const [editBudget, setEditBudget] = useState('');
+  const [editCurrency, setEditCurrency] = useState<Currency>('KZT');
+  const [editDrawAt, setEditDrawAt] = useState('');
+  const [editEventDate, setEditEventDate] = useState('');
+  const [editAllowDelivery, setEditAllowDelivery] = useState(true);
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [editError, setEditError] = useState<string | null>(null);
+
+  // Leave group modal state (non-organizer only, OPEN status)
+  const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
+  const [leaving, setLeaving] = useState(false);
+  const [leaveError, setLeaveError] = useState<string | null>(null);
 
   // Giver delivery form state
   const [deliveryStatus, setDeliveryStatus] = useState<DeliveryStatus>('SHIPPED');
@@ -177,6 +217,34 @@ export function GroupPage() {
   >([]);
   const [loadingIdeas, setLoadingIdeas] = useState(false);
 
+  // Sync tab with URL searchParams (e.g. clicking a live notification toast while on GroupPage)
+  useEffect(() => {
+    if (tabParam) {
+      setTab(tabParam);
+    }
+  }, [tabParam]);
+
+  const loadChatUnread = useCallback(async (groupId: string) => {
+    try {
+      const res = await apiRequest<{
+        recipient?: number;
+        santa?: number;
+        total?: number;
+        unread?: { recipient?: number; santa?: number; total?: number };
+      }>(`/api/groups/${groupId}/chat/unread`);
+      const data = res?.unread ?? res;
+      const recipient = Number(data?.recipient ?? 0) || 0;
+      const santa = Number(data?.santa ?? 0) || 0;
+      setChatUnread({
+        recipient,
+        santa,
+        total: Number(data?.total ?? recipient + santa) || 0,
+      });
+    } catch {
+      // Unread endpoint is best-effort
+    }
+  }, []);
+
   const loadGroup = useCallback(async () => {
     if (!id) return;
     try {
@@ -197,6 +265,7 @@ export function GroupPage() {
         ]);
         setAssignment(aRes.assignment);
         setIncoming(inRes.incoming);
+        void loadChatUnread(id);
 
         if (aRes.assignment) {
           setDeliveryStatus(
@@ -212,15 +281,36 @@ export function GroupPage() {
         }
       }
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Не удалось загрузить группу');
+      setError(err instanceof ApiError ? err.message : t('group.loadError'));
     } finally {
       setLoading(false);
     }
-  }, [id]);
+  }, [id, loadChatUnread, t]);
 
   useEffect(() => {
     void loadGroup();
   }, [loadGroup]);
+
+  // Increment chat unread badge live when a message arrives while not viewing the chat tab
+  useEffect(() => {
+    if (!id || tab === 'chat') return;
+    const sock = getSocket();
+    if (!sock) return;
+
+    const handleIncoming = (payload: { groupId: string; channel: 'recipient' | 'santa' }) => {
+      if (payload.groupId !== id) return;
+      setChatUnread((prev) => ({
+        recipient: prev.recipient + (payload.channel === 'recipient' ? 1 : 0),
+        santa: prev.santa + (payload.channel === 'santa' ? 1 : 0),
+        total: prev.total + 1,
+      }));
+    };
+
+    sock.on('chat:message', handleIncoming);
+    return () => {
+      sock.off('chat:message', handleIncoming);
+    };
+  }, [id, tab]);
 
   const handleCopyCode = async () => {
     if (!group) return;
@@ -239,13 +329,66 @@ export function GroupPage() {
     window.setTimeout(() => setCopiedLink(false), 2000);
   };
 
+  const openEditModal = () => {
+    if (!group) return;
+    setEditTitle(group.title);
+    setEditBudget(String(group.budgetAmount));
+    setEditCurrency(group.currency);
+    setEditDrawAt(toDateTimeLocal(group.drawAt));
+    setEditEventDate(toDateTimeLocal(group.eventDate));
+    setEditAllowDelivery(group.allowAnonymousDelivery);
+    setEditError(null);
+    setEditOpen(true);
+  };
+
+  const handleSaveEdit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!group) return;
+    setEditError(null);
+    setSavingEdit(true);
+    try {
+      await apiRequest(`/api/groups/${group.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          title: editTitle.trim(),
+          budgetAmount: Number(editBudget),
+          currency: editCurrency,
+          drawAt: new Date(editDrawAt).toISOString(),
+          eventDate: new Date(editEventDate).toISOString(),
+          allowAnonymousDelivery: editAllowDelivery,
+        }),
+      });
+      triggerHaptic('success');
+      setEditOpen(false);
+      await loadGroup();
+    } catch (err) {
+      setEditError(err instanceof ApiError ? err.message : t('group.editError'));
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
+  const handleLeaveGroup = async () => {
+    if (!group) return;
+    setLeaveError(null);
+    setLeaving(true);
+    try {
+      await apiRequest(`/api/groups/${group.id}/leave`, { method: 'POST' });
+      triggerHaptic('success');
+      navigate('/', { replace: true });
+    } catch (err) {
+      setLeaveError(err instanceof ApiError ? err.message : t('group.leaveError'));
+      setLeaving(false);
+    }
+  };
+
   const handleRemoveMember = async (memberId: string) => {
     if (!group) return;
     try {
       await apiRequest(`/api/groups/${group.id}/members/${memberId}`, { method: 'DELETE' });
       await loadGroup();
     } catch (err) {
-      setDrawError(err instanceof ApiError ? err.message : 'Не удалось удалить участника');
+      setDrawError(err instanceof ApiError ? err.message : t('group.members.removeError'));
     }
   };
 
@@ -263,7 +406,7 @@ export function GroupPage() {
       setToMemberId('');
       await loadGroup();
     } catch (err) {
-      setDrawError(err instanceof ApiError ? err.message : 'Не удалось добавить исключение');
+      setDrawError(err instanceof ApiError ? err.message : t('group.exclusions.addError'));
     } finally {
       setSavingExclusion(false);
     }
@@ -285,7 +428,7 @@ export function GroupPage() {
       await loadGroup();
       setTab('recipient');
     } catch (err) {
-      setDrawError(err instanceof ApiError ? err.message : 'Не удалось провести жеребьёвку');
+      setDrawError(err instanceof ApiError ? err.message : t('group.draw.error'));
     } finally {
       setDrawing(false);
     }
@@ -360,7 +503,7 @@ export function GroupPage() {
       }>(`/api/groups/${group.id}/ai-gift-ideas`, { method: 'POST' });
       setAiIdeas(res.ideas);
     } catch (err) {
-      setDrawError(err instanceof ApiError ? err.message : 'Не удалось получить идеи от ИИ');
+      setDrawError(err instanceof ApiError ? err.message : t('group.recipient.aiIdeasError'));
     } finally {
       setLoadingIdeas(false);
     }
@@ -377,16 +520,26 @@ export function GroupPage() {
   if (error || !group) {
     return (
       <div className="glass-card mx-auto max-w-md rounded-3xl p-6 text-center">
-        <p className="text-sm text-rose-200">{error || 'Группа не найдена'}</p>
+        <p className="text-sm text-rose-200">{error || t('group.notFound')}</p>
         <Link
           to="/"
           className="mt-4 inline-block rounded-xl bg-festive-gold px-4 py-2 text-xs font-bold text-winter-950"
         >
-          Назад к группам
+          {t('group.backToGroups')}
         </Link>
       </div>
     );
   }
+
+  const inviteUrl = `${window.location.origin}/join/${group.inviteCode}`;
+  const telegramShareUrl = `https://t.me/share/url?url=${encodeURIComponent(
+    inviteUrl,
+  )}&text=${encodeURIComponent(
+    t('group.shareTelegramText', { title: group.title, code: group.inviteCode }),
+  )}`;
+
+  const deliveryStatusLabel = (status: DeliveryStatus): string =>
+    t(`group.deliveryStatus.${status}`);
 
   return (
     <div className="space-y-5">
@@ -397,14 +550,14 @@ export function GroupPage() {
           className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-300 hover:text-festive-gold"
         >
           <ArrowLeft className="h-4 w-4" />
-          <span>Мои группы</span>
+          <span>{t('group.myGroups')}</span>
         </Link>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={handleCopyCode}
-            title="Нажмите, чтобы скопировать код группы"
+            title={t('group.copyCodeTitle')}
             className="inline-flex items-center gap-1.5 rounded-xl border border-festive-gold/40 bg-festive-gold/15 px-3 py-1.5 font-mono text-xs font-bold text-festive-gold transition hover:bg-festive-gold/25"
           >
             <span>{group.inviteCode}</span>
@@ -412,47 +565,86 @@ export function GroupPage() {
           </button>
 
           {group.status === 'OPEN' && (
-            <button
-              type="button"
-              onClick={handleCopyInviteLink}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-winter-800/80 px-3 py-1.5 text-xs font-semibold text-white transition hover:border-festive-gold/40"
-            >
-              {copiedLink ? (
-                <>
-                  <Check className="h-3.5 w-3.5 text-emerald-400" />
-                  <span>Скопировано</span>
-                </>
-              ) : (
-                <>
-                  <Share2 className="h-3.5 w-3.5" />
-                  <span>Ссылка</span>
-                </>
-              )}
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={handleCopyInviteLink}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-winter-800/80 px-3 py-1.5 text-xs font-semibold text-white transition hover:border-festive-gold/40"
+              >
+                {copiedLink ? (
+                  <>
+                    <Check className="h-3.5 w-3.5 text-emerald-400" />
+                    <span>{t('group.copied')}</span>
+                  </>
+                ) : (
+                  <>
+                    <Share2 className="h-3.5 w-3.5" />
+                    <span>{t('group.copyLink')}</span>
+                  </>
+                )}
+              </button>
+
+              <a
+                href={telegramShareUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-sky-400/40 bg-sky-500/20 px-3 py-1.5 text-xs font-semibold text-sky-100 transition hover:bg-sky-500/30"
+              >
+                <Send className="h-3.5 w-3.5 text-sky-300" />
+                <span>{t('group.shareTelegram')}</span>
+              </a>
+            </>
           )}
         </div>
       </div>
 
       {/* Group Summary Card */}
       <div className="glass-card rounded-3xl p-5 sm:p-6">
-        <h1 className="text-2xl font-extrabold text-white">{group.title}</h1>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <h1 className="text-2xl font-extrabold text-white">{group.title}</h1>
+
+          {group.status === 'OPEN' && group.isOrganizer && (
+            <button
+              type="button"
+              onClick={openEditModal}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-winter-800/80 px-3 py-1.5 text-xs font-semibold text-slate-200 transition hover:border-festive-gold/40 hover:text-festive-gold"
+            >
+              <Pencil className="h-3.5 w-3.5" />
+              <span>{t('group.editButton')}</span>
+            </button>
+          )}
+
+          {group.status === 'OPEN' && !group.isOrganizer && (
+            <button
+              type="button"
+              onClick={() => {
+                setLeaveError(null);
+                setLeaveConfirmOpen(true);
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-festive-red/35 bg-festive-red/10 px-3 py-1.5 text-xs font-semibold text-rose-200 transition hover:bg-festive-red/20"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              <span>{t('group.leaveButton')}</span>
+            </button>
+          )}
+        </div>
         <div className="mt-2 flex flex-wrap items-center gap-3 text-xs text-slate-300">
           <span className="inline-flex items-center gap-1">
             <Gift className="h-3.5 w-3.5 text-festive-gold" />
-            Бюджет:{' '}
+            {t('group.budget')}{' '}
             <strong className="text-white">{formatMoney(group.budgetAmount, group.currency)}</strong>
           </span>
           <span className="inline-flex items-center gap-1">
             <Shuffle className="h-3.5 w-3.5 text-sky-300" />
-            Жеребьёвка:{' '}
-            {new Date(group.drawAt).toLocaleString('ru-RU', {
+            {t('group.drawDate')}{' '}
+            {new Date(group.drawAt).toLocaleString(dateLocale, {
               dateStyle: 'short',
               timeStyle: 'short',
             })}
           </span>
           <span className="inline-flex items-center gap-1">
             <Calendar className="h-3.5 w-3.5 text-festive-pine" />
-            Вручение: {new Date(group.eventDate).toLocaleDateString('ru-RU')}
+            {t('group.eventDate')} {new Date(group.eventDate).toLocaleDateString(dateLocale)}
           </span>
         </div>
 
@@ -461,7 +653,7 @@ export function GroupPage() {
           <div className="mt-4 grid gap-3 sm:grid-cols-2">
             <div className="rounded-2xl border border-white/10 bg-winter-950/60 p-3">
               <div className="flex justify-between text-xs">
-                <span className="text-slate-300">Куплено подарков</span>
+                <span className="text-slate-300">{t('group.boughtProgress')}</span>
                 <span className="font-bold text-festive-gold">
                   {group.progress.bought} / {group.progress.total}
                 </span>
@@ -478,7 +670,7 @@ export function GroupPage() {
 
             <div className="rounded-2xl border border-white/10 bg-winter-950/60 p-3">
               <div className="flex justify-between text-xs">
-                <span className="text-slate-300">Получено подарков</span>
+                <span className="text-slate-300">{t('group.receivedProgress')}</span>
                 <span className="font-bold text-emerald-400">
                   {group.progress.received} / {group.progress.total}
                 </span>
@@ -501,16 +693,16 @@ export function GroupPage() {
             <div className="space-y-1">
               <p className="flex items-center gap-1.5 text-xs font-bold text-emerald-200">
                 <Package className="h-4 w-4" />
-                <span>Твой подарок от Тайного Санты</span>
+                <span>{t('group.incomingTitle')}</span>
               </p>
               <p className="text-xs text-slate-200">
                 {incoming.giftReceived
-                  ? 'Подарок получен 🎉'
+                  ? t('group.incomingReceived')
                   : incoming.deliveryStatus !== 'NONE'
-                    ? `${DELIVERY_STATUS_LABELS[incoming.deliveryStatus]}${incoming.deliveryCarrier ? ` (${incoming.deliveryCarrier})` : ''}`
+                    ? `${deliveryStatusLabel(incoming.deliveryStatus)}${incoming.deliveryCarrier ? ` (${incoming.deliveryCarrier})` : ''}`
                     : incoming.giftBought
-                      ? 'Твой Тайный Санта уже купил подарок 🎁'
-                      : 'Твой Тайный Санта выбирает для тебя подарок...'}
+                      ? t('group.incomingBought')
+                      : t('group.incomingChoosing')}
               </p>
 
               {incoming.trackingCode && (
@@ -524,7 +716,9 @@ export function GroupPage() {
                     }}
                     className="inline-flex items-center gap-1.5 rounded-lg border border-festive-gold/40 bg-winter-950/70 px-2.5 py-1 font-mono text-xs font-bold text-festive-gold"
                   >
-                    <span>Код / трек: {incoming.trackingCode}</span>
+                    <span>
+                      {t('group.trackingCodePrefix', { code: incoming.trackingCode })}
+                    </span>
                     {copiedTrack ? (
                       <Check className="h-3.5 w-3.5" />
                     ) : (
@@ -553,7 +747,9 @@ export function GroupPage() {
               ) : (
                 <CheckCircle2 className="h-3.5 w-3.5" />
               )}
-              <span>{incoming.giftReceived ? 'Получен ✅' : 'Отметить «Подарок получен»'}</span>
+              <span>
+                {incoming.giftReceived ? t('group.markReceivedDone') : t('group.markReceived')}
+              </span>
             </button>
           </div>
         )}
@@ -571,7 +767,7 @@ export function GroupPage() {
           }`}
         >
           <Users className="h-4 w-4" />
-          <span>Участники ({group.members.length})</span>
+          <span>{t('group.tabs.members', { count: group.members.length })}</span>
         </button>
 
         <button
@@ -584,7 +780,7 @@ export function GroupPage() {
           }`}
         >
           <Sparkles className="h-4 w-4" />
-          <span>Мой вишлист</span>
+          <span>{t('group.tabs.wishlist')}</span>
         </button>
 
         <button
@@ -598,21 +794,26 @@ export function GroupPage() {
           }`}
         >
           <Gift className="h-4 w-4" />
-          <span>Кому я дарю</span>
+          <span>{t('group.tabs.recipient')}</span>
         </button>
 
         <button
           type="button"
           disabled={group.status === 'OPEN'}
           onClick={() => setTab('chat')}
-          className={`flex items-center justify-center gap-1.5 rounded-2xl border px-3 py-2.5 text-xs font-bold transition disabled:opacity-40 ${
+          className={`relative flex items-center justify-center gap-1.5 rounded-2xl border px-3 py-2.5 text-xs font-bold transition disabled:opacity-40 ${
             tab === 'chat'
               ? 'border-festive-gold bg-festive-gold text-winter-950'
               : 'border-white/10 bg-winter-800/70 text-slate-300 hover:text-white'
           }`}
         >
           <MessageCircle className="h-4 w-4" />
-          <span>Чат</span>
+          <span>{t('group.tabs.chat')}</span>
+          {chatUnread.total > 0 && (
+            <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-festive-red px-1 text-[10px] font-bold text-white">
+              {chatUnread.total > 9 ? '9+' : chatUnread.total}
+            </span>
+          )}
         </button>
 
         <button
@@ -626,7 +827,7 @@ export function GroupPage() {
           }`}
         >
           <PartyPopper className="h-4 w-4" />
-          <span>Раскрытие</span>
+          <span>{t('group.tabs.reveal')}</span>
         </button>
       </div>
 
@@ -640,7 +841,7 @@ export function GroupPage() {
           )}
 
           <div className="glass-card rounded-3xl p-5 space-y-3">
-            <h2 className="text-sm font-bold text-white">Список участников</h2>
+            <h2 className="text-sm font-bold text-white">{t('group.members.title')}</h2>
             <div className="divide-y divide-white/10">
               {group.members.map((m) => (
                 <div key={m.id} className="flex items-center justify-between gap-3 py-3">
@@ -654,40 +855,50 @@ export function GroupPage() {
                         {m.isOrganizer && <Crown className="h-3.5 w-3.5 text-festive-gold" />}
                       </div>
                       <p className="text-[11px] text-slate-400">
-                        {m.hasWishlist ? 'Вишлист заполнен ✓' : 'Вишлист ещё не заполнен'}
+                        {m.hasWishlist
+                          ? t('group.members.wishlistFilled')
+                          : t('group.members.wishlistEmpty')}
                       </p>
                     </div>
                   </div>
 
                   <div className="flex items-center gap-2 shrink-0">
-                    {group.status !== 'OPEN' && (
-                      <div className="flex flex-wrap gap-1.5 text-[11px]">
-                        <span
-                          className={`rounded-lg px-2 py-0.5 font-medium ${
-                            m.hasBoughtGift
-                              ? 'bg-festive-gold/20 text-festive-gold'
-                              : 'bg-white/5 text-slate-400'
-                          }`}
-                        >
-                          {m.hasBoughtGift ? 'Купил 🎁' : 'Выбирает'}
-                        </span>
-                        <span
-                          className={`rounded-lg px-2 py-0.5 font-medium ${
-                            m.hasReceivedGift
-                              ? 'bg-emerald-500/20 text-emerald-300'
-                              : 'bg-white/5 text-slate-400'
-                          }`}
-                        >
-                          {m.hasReceivedGift ? 'Получил ✅' : 'Ждёт'}
-                        </span>
-                      </div>
-                    )}
+                    {group.status !== 'OPEN' &&
+                      group.isOrganizer &&
+                      m.hasBoughtGift !== undefined && (
+                        <div className="flex flex-wrap gap-1.5 text-[11px]">
+                          <span
+                            className={`rounded-lg px-2 py-0.5 font-medium ${
+                              m.hasBoughtGift
+                                ? 'bg-festive-gold/20 text-festive-gold'
+                                : 'bg-white/5 text-slate-400'
+                            }`}
+                          >
+                            {m.hasBoughtGift
+                              ? t('group.members.bought')
+                              : t('group.members.choosing')}
+                          </span>
+                          {m.hasReceivedGift !== undefined && (
+                            <span
+                              className={`rounded-lg px-2 py-0.5 font-medium ${
+                                m.hasReceivedGift
+                                  ? 'bg-emerald-500/20 text-emerald-300'
+                                  : 'bg-white/5 text-slate-400'
+                              }`}
+                            >
+                              {m.hasReceivedGift
+                                ? t('group.members.received')
+                                : t('group.members.waiting')}
+                            </span>
+                          )}
+                        </div>
+                      )}
 
                     {group.isOrganizer && group.status === 'OPEN' && !m.isOrganizer && (
                       <button
                         type="button"
                         onClick={() => handleRemoveMember(m.id)}
-                        title="Удалить участника"
+                        title={t('group.members.removeTitle')}
                         className="rounded-lg border border-white/10 p-1.5 text-slate-400 hover:border-festive-red/40 hover:text-rose-300"
                       >
                         <Trash2 className="h-4 w-4" />
@@ -704,12 +915,9 @@ export function GroupPage() {
               <div>
                 <h2 className="flex items-center gap-2 text-sm font-bold text-white">
                   <Ban className="h-4 w-4 text-festive-gold" />
-                  <span>Исключения (кто кому НЕ дарит)</span>
+                  <span>{t('group.exclusions.title')}</span>
                 </h2>
-                <p className="mt-1 text-xs text-slate-400">
-                  Например, супруги или члены семьи. Алгоритм сам подстроится, чтобы никто не дарил
-                  себе или своему дарителю.
-                </p>
+                <p className="mt-1 text-xs text-slate-400">{t('group.exclusions.desc')}</p>
 
                 <form onSubmit={handleAddExclusion} className="mt-3 grid gap-2 sm:grid-cols-3">
                   <select
@@ -717,7 +925,7 @@ export function GroupPage() {
                     onChange={(e) => setFromMemberId(e.target.value)}
                     className="rounded-xl border border-white/15 bg-winter-950/70 px-3 py-2 text-xs text-white"
                   >
-                    <option value="">Участник 1...</option>
+                    <option value="">{t('group.exclusions.member1Placeholder')}</option>
                     {group.members.map((m) => (
                       <option key={m.id} value={m.id}>
                         {m.displayName}
@@ -730,7 +938,7 @@ export function GroupPage() {
                     onChange={(e) => setToMemberId(e.target.value)}
                     className="rounded-xl border border-white/15 bg-winter-950/70 px-3 py-2 text-xs text-white"
                   >
-                    <option value="">Не дарит участнику 2...</option>
+                    <option value="">{t('group.exclusions.member2Placeholder')}</option>
                     {group.members
                       .filter((m) => m.id !== fromMemberId)
                       .map((m) => (
@@ -745,7 +953,7 @@ export function GroupPage() {
                     disabled={savingExclusion || !fromMemberId || !toMemberId}
                     className="rounded-xl bg-winter-700 px-3 py-2 text-xs font-bold text-white hover:bg-winter-700/80 disabled:opacity-50"
                   >
-                    Добавить исключение
+                    {t('group.exclusions.addButton')}
                   </button>
                 </form>
 
@@ -756,7 +964,7 @@ export function GroupPage() {
                     onChange={(e) => setMutual(e.target.checked)}
                     className="accent-festive-gold"
                   />
-                  <span>В обе стороны (пара не дарит друг другу)</span>
+                  <span>{t('group.exclusions.mutual')}</span>
                 </label>
 
                 {exclusions.length > 0 && (
@@ -796,8 +1004,8 @@ export function GroupPage() {
                   )}
                   <span>
                     {group.members.length < 3
-                      ? `Нужно минимум 3 участника (сейчас ${group.members.length})`
-                      : 'Провести жеребьёвку сейчас'}
+                      ? t('group.draw.minMembers', { count: group.members.length })
+                      : t('group.draw.runNow')}
                   </span>
                 </button>
               </div>
@@ -827,7 +1035,7 @@ export function GroupPage() {
               />
               <div>
                 <p className="text-xs font-semibold uppercase tracking-wider text-festive-gold">
-                  Ты — Тайный Санта для:
+                  {t('group.recipient.youAreSantaFor')}
                 </p>
                 <h2 className="text-2xl font-extrabold text-white">
                   {assignment.receiver.displayName}
@@ -850,7 +1058,11 @@ export function GroupPage() {
               ) : (
                 <Gift className="h-4 w-4" />
               )}
-              <span>{assignment.giftBought ? 'Подарок куплен 🎁' : 'Отметить «Подарок куплен»'}</span>
+              <span>
+                {assignment.giftBought
+                  ? t('group.recipient.giftBoughtDone')
+                  : t('group.recipient.markGiftBought')}
+              </span>
             </button>
           </div>
 
@@ -859,7 +1071,7 @@ export function GroupPage() {
               <div>
                 <div className="flex items-center gap-2 font-bold text-emerald-300">
                   <MapPin className="h-4 w-4" />
-                  <span>Анонимная доставка (ПВЗ рядом с домом получателя)</span>
+                  <span>{t('group.recipient.anonymousDeliveryTitle')}</span>
                 </div>
                 <p className="mt-1 font-medium text-white">
                   {assignment.receiver.wishlist.deliveryProvider} ·{' '}
@@ -880,7 +1092,7 @@ export function GroupPage() {
               >
                 <p className="flex items-center gap-1.5 text-xs font-bold text-festive-gold">
                   <Truck className="h-4 w-4" />
-                  <span>Передать трек-номер / код выдачи анонимно</span>
+                  <span>{t('group.recipient.relayTrackingTitle')}</span>
                 </p>
 
                 <div className="grid gap-2 sm:grid-cols-2">
@@ -889,9 +1101,11 @@ export function GroupPage() {
                     onChange={(e) => setDeliveryStatus(e.target.value as DeliveryStatus)}
                     className="rounded-xl border border-white/15 bg-winter-900 px-3 py-2 text-xs text-white"
                   >
-                    <option value="PREPARING">Готовится к отправке</option>
-                    <option value="SHIPPED">Отправлено в ПВЗ</option>
-                    <option value="READY_FOR_PICKUP">Прибыло в ПВЗ (можно забирать)</option>
+                    <option value="PREPARING">{t('group.recipient.statusPreparing')}</option>
+                    <option value="SHIPPED">{t('group.recipient.statusShipped')}</option>
+                    <option value="READY_FOR_PICKUP">
+                      {t('group.recipient.statusReadyForPickup')}
+                    </option>
                   </select>
 
                   <select
@@ -910,7 +1124,7 @@ export function GroupPage() {
                     type="text"
                     value={trackingCode}
                     onChange={(e) => setTrackingCode(e.target.value)}
-                    placeholder="Трек-номер или код выдачи постамата"
+                    placeholder={t('group.recipient.trackingPlaceholder')}
                     className="rounded-xl border border-white/15 bg-winter-900 px-3 py-2 text-xs text-white placeholder:text-slate-500"
                   />
 
@@ -918,7 +1132,7 @@ export function GroupPage() {
                     type="text"
                     value={deliveryNote}
                     onChange={(e) => setDeliveryNote(e.target.value)}
-                    placeholder="Комментарий (например, срок хранения до 29.12)"
+                    placeholder={t('group.recipient.deliveryNotePlaceholder')}
                     className="rounded-xl border border-white/15 bg-winter-900 px-3 py-2 text-xs text-white placeholder:text-slate-500"
                   />
                 </div>
@@ -926,7 +1140,7 @@ export function GroupPage() {
                 <div className="flex items-center justify-between">
                   {deliverySaved ? (
                     <span className="text-xs font-semibold text-emerald-300">
-                      Отправлено получателю анонимно ✓
+                      {t('group.recipient.deliverySent')}
                     </span>
                   ) : (
                     <span />
@@ -937,7 +1151,7 @@ export function GroupPage() {
                     className="inline-flex items-center gap-1.5 rounded-xl bg-festive-pine px-4 py-2 text-xs font-bold text-white hover:brightness-110 disabled:opacity-60"
                   >
                     {savingDelivery && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                    <span>Обновить доставку</span>
+                    <span>{t('group.recipient.updateDelivery')}</span>
                   </button>
                 </div>
               </form>
@@ -946,20 +1160,30 @@ export function GroupPage() {
 
           {assignment.receiver.wishlist?.antiWishlist && (
             <div className="rounded-2xl border border-festive-red/30 bg-festive-red/10 p-4 text-xs">
-              <p className="font-bold text-rose-200">Что точно НЕ дарить:</p>
+              <p className="font-bold text-rose-200">{t('group.recipient.antiWishlistTitle')}</p>
               <p className="mt-1 text-slate-200">{assignment.receiver.wishlist.antiWishlist}</p>
             </div>
           )}
 
-          {assignment.receiver.wishlist?.sizes && (
-            <div className="rounded-2xl border border-white/10 bg-winter-950/50 p-4 text-xs">
-              <p className="font-bold text-festive-gold">Размеры и заметки:</p>
-              <p className="mt-1 text-slate-200">{assignment.receiver.wishlist.sizes}</p>
+          {(assignment.receiver.wishlist?.sizes || assignment.receiver.wishlist?.notes) && (
+            <div className="grid gap-3 sm:grid-cols-2">
+              {assignment.receiver.wishlist?.sizes && (
+                <div className="rounded-2xl border border-white/10 bg-winter-950/50 p-4 text-xs">
+                  <p className="font-bold text-festive-gold">{t('group.recipient.sizesTitle')}</p>
+                  <p className="mt-1 text-slate-200">{assignment.receiver.wishlist.sizes}</p>
+                </div>
+              )}
+              {assignment.receiver.wishlist?.notes && (
+                <div className="rounded-2xl border border-white/10 bg-winter-950/50 p-4 text-xs">
+                  <p className="font-bold text-festive-gold">{t('group.recipient.notesTitle')}</p>
+                  <p className="mt-1 text-slate-200">{assignment.receiver.wishlist.notes}</p>
+                </div>
+              )}
             </div>
           )}
 
           <div className="space-y-2">
-            <h3 className="text-sm font-bold text-white">Вишлист получателя</h3>
+            <h3 className="text-sm font-bold text-white">{t('group.recipient.wishlistTitle')}</h3>
             {assignment.receiver.wishlist?.items.length ? (
               <div className="grid gap-3 sm:grid-cols-2">
                 {assignment.receiver.wishlist.items.map((item) => (
@@ -984,14 +1208,14 @@ export function GroupPage() {
                       {item.comment && (
                         <p className="mt-0.5 text-xs text-slate-400 line-clamp-2">{item.comment}</p>
                       )}
-                      {item.url && (
+                      {isSafeHttpUrl(item.url) && (
                         <a
                           href={item.url}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="mt-1 inline-block text-xs font-semibold text-sky-300 underline"
                         >
-                          Открыть товар →
+                          {t('group.recipient.openItem')}
                         </a>
                       )}
                     </div>
@@ -999,16 +1223,14 @@ export function GroupPage() {
                 ))}
               </div>
             ) : (
-              <p className="text-xs text-slate-400">
-                Получатель пока не добавил конкретные товары — можно спросить в анонимном чате!
-              </p>
+              <p className="text-xs text-slate-400">{t('group.recipient.emptyWishlist')}</p>
             )}
           </div>
 
           {/* AI Gift Ideas for Giver */}
           <div className="border-t border-white/10 pt-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-sm font-bold text-white">Подсказки подарка от ИИ (DeepSeek)</h3>
+              <h3 className="text-sm font-bold text-white">{t('group.recipient.aiIdeasTitle')}</h3>
               <button
                 type="button"
                 disabled={loadingIdeas}
@@ -1020,7 +1242,7 @@ export function GroupPage() {
                 ) : (
                   <Sparkles className="h-3.5 w-3.5" />
                 )}
-                <span>Подобрать идеи</span>
+                <span>{t('group.recipient.aiIdeasButton')}</span>
               </button>
             </div>
 
@@ -1035,22 +1257,26 @@ export function GroupPage() {
                     <p className="text-xs font-semibold text-festive-gold">{idea.approxPrice}</p>
                     <p className="text-xs text-slate-300">{idea.reason}</p>
                     <div className="flex gap-3 pt-1 text-xs font-semibold">
-                      <a
-                        href={idea.kaspiSearchUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-rose-300 hover:underline"
-                      >
-                        Найти на Kaspi →
-                      </a>
-                      <a
-                        href={idea.wbSearchUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-purple-300 hover:underline"
-                      >
-                        Найти на WB →
-                      </a>
+                      {isSafeHttpUrl(idea.kaspiSearchUrl) && (
+                        <a
+                          href={idea.kaspiSearchUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-rose-300 hover:underline"
+                        >
+                          {t('group.recipient.findOnKaspi')}
+                        </a>
+                      )}
+                      {isSafeHttpUrl(idea.wbSearchUrl) && (
+                        <a
+                          href={idea.wbSearchUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-purple-300 hover:underline"
+                        >
+                          {t('group.recipient.findOnWb')}
+                        </a>
+                      )}
                     </div>
                   </div>
                 ))}
@@ -1062,7 +1288,11 @@ export function GroupPage() {
 
       {/* TAB: 2-CHANNEL ANONYMOUS CHAT */}
       {tab === 'chat' && group.status !== 'OPEN' && (
-        <AnonymousChatTab groupId={group.id} initialChannel={initialChannelParam} />
+        <AnonymousChatTab
+          groupId={group.id}
+          initialChannel={initialChannelParam}
+          onUnreadChange={setChatUnread}
+        />
       )}
 
       {/* TAB: REVEAL & THANK-YOU PHOTO */}
@@ -1073,6 +1303,162 @@ export function GroupPage() {
           isOrganizer={group.isOrganizer}
           onRevealed={loadGroup}
         />
+      )}
+
+      {/* Edit Group Modal (Organizer, OPEN) */}
+      {editOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+          <div className="glass-card w-full max-w-md rounded-3xl p-6 max-h-[92dvh] overflow-y-auto">
+            <div className="flex items-center justify-between">
+              <h2 className="text-lg font-extrabold text-white">{t('group.editModalTitle')}</h2>
+              <button
+                type="button"
+                onClick={() => setEditOpen(false)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-white/10 hover:text-white"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            {editError && (
+              <div className="mt-3 rounded-xl border border-festive-red/40 bg-festive-red/15 px-3 py-2 text-xs text-rose-200">
+                {editError}
+              </div>
+            )}
+
+            <form onSubmit={handleSaveEdit} className="mt-4 space-y-4">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-300">
+                  {t('home.groupTitleLabel')}
+                </label>
+                <input
+                  type="text"
+                  required
+                  minLength={2}
+                  maxLength={80}
+                  value={editTitle}
+                  onChange={(e) => setEditTitle(e.target.value)}
+                  placeholder={t('home.groupTitlePlaceholder')}
+                  className="w-full rounded-xl border border-white/15 bg-winter-950/70 px-3.5 py-2.5 text-sm text-white focus:border-festive-gold focus:outline-none"
+                />
+              </div>
+
+              <div className="grid grid-cols-3 gap-2">
+                <div className="col-span-2">
+                  <label className="mb-1 block text-xs font-medium text-slate-300">
+                    {t('home.budgetLabel')}
+                  </label>
+                  <input
+                    type="number"
+                    required
+                    min={100}
+                    max={10000000}
+                    value={editBudget}
+                    onChange={(e) => setEditBudget(e.target.value)}
+                    className="w-full rounded-xl border border-white/15 bg-winter-950/70 px-3.5 py-2.5 text-sm text-white focus:border-festive-gold focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-300">
+                    {t('home.currencyLabel')}
+                  </label>
+                  <select
+                    value={editCurrency}
+                    onChange={(e) => setEditCurrency(e.target.value as Currency)}
+                    className="w-full rounded-xl border border-white/15 bg-winter-950/70 px-3.5 py-2.5 text-sm text-white focus:border-festive-gold focus:outline-none"
+                  >
+                    <option value="KZT">₸ KZT</option>
+                    <option value="RUB">₽ RUB</option>
+                    <option value="USD">$ USD</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-300">
+                  {t('home.drawAtLabel')}
+                </label>
+                <input
+                  type="datetime-local"
+                  required
+                  value={editDrawAt}
+                  onChange={(e) => setEditDrawAt(e.target.value)}
+                  className="w-full rounded-xl border border-white/15 bg-winter-950/70 px-3.5 py-2.5 text-sm text-white focus:border-festive-gold focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-300">
+                  {t('home.eventDateLabel')}
+                </label>
+                <input
+                  type="datetime-local"
+                  required
+                  value={editEventDate}
+                  onChange={(e) => setEditEventDate(e.target.value)}
+                  className="w-full rounded-xl border border-white/15 bg-winter-950/70 px-3.5 py-2.5 text-sm text-white focus:border-festive-gold focus:outline-none"
+                />
+              </div>
+
+              <label className="flex items-center gap-2.5 rounded-xl border border-white/10 bg-winter-950/50 p-3 text-xs text-slate-200 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={editAllowDelivery}
+                  onChange={(e) => setEditAllowDelivery(e.target.checked)}
+                  className="h-4 w-4 accent-festive-gold"
+                />
+                <span>{t('home.allowDeliveryLabel')}</span>
+              </label>
+
+              <button
+                type="submit"
+                disabled={savingEdit}
+                className="flex w-full items-center justify-center gap-2 rounded-xl bg-festive-gold py-3 text-sm font-bold text-winter-950 transition hover:brightness-105 disabled:opacity-60"
+              >
+                {savingEdit && <Loader2 className="h-4 w-4 animate-spin" />}
+                <span>{t('group.editSave')}</span>
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Leave Group Confirmation Modal (Non-organizer, OPEN) */}
+      {leaveConfirmOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+          <div className="glass-card w-full max-w-sm rounded-3xl p-6">
+            <h3 className="text-lg font-bold text-white">{t('group.leaveConfirmTitle')}</h3>
+            <p className="mt-2 text-xs leading-relaxed text-slate-300">
+              {t('group.leaveConfirmBody', { title: group.title })}
+            </p>
+
+            {leaveError && (
+              <div className="mt-3 rounded-xl border border-festive-red/40 bg-festive-red/15 px-3 py-2 text-xs text-rose-200">
+                {leaveError}
+              </div>
+            )}
+
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={leaving}
+                onClick={() => setLeaveConfirmOpen(false)}
+                className="rounded-xl border border-white/15 px-4 py-2 text-xs font-semibold text-slate-200 hover:bg-white/5"
+              >
+                {t('group.leaveCancel')}
+              </button>
+              <button
+                type="button"
+                disabled={leaving}
+                onClick={handleLeaveGroup}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-festive-red px-4 py-2 text-xs font-bold text-white hover:bg-rose-600 disabled:opacity-60"
+              >
+                {leaving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                <span>{t('group.leaveConfirmButton')}</span>
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

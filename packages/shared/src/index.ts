@@ -98,6 +98,28 @@ export const CreateGroupSchema = z
     path: ['eventDate'],
   });
 
+export const UpdateGroupSchema = z
+  .object({
+    title: z.string().trim().min(2).max(80).optional(),
+    budgetAmount: z.coerce.number().int().min(100).max(10_000_000).optional(),
+    currency: CurrencyEnum.optional(),
+    drawAt: z.string().datetime().optional(),
+    eventDate: z.string().datetime().optional(),
+    allowAnonymousDelivery: z.boolean().optional(),
+  })
+  .refine(
+    (data) => {
+      if (data.drawAt && data.eventDate) {
+        return new Date(data.eventDate) >= new Date(data.drawAt);
+      }
+      return true;
+    },
+    {
+      message: 'Event date must be on or after draw date',
+      path: ['eventDate'],
+    },
+  );
+
 export const JoinGroupSchema = z.object({
   inviteCode: z.string().trim().min(4).max(20),
 });
@@ -126,18 +148,35 @@ export const UpdateWishlistSchema = z.object({
   pickupPointNote: z.string().max(500).nullable().optional(),
 });
 
+const HttpUrlSchema = z
+  .string()
+  .trim()
+  .url()
+  .max(1000)
+  .refine(
+    (val) => {
+      try {
+        const parsed = new URL(val);
+        return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+      } catch {
+        return false;
+      }
+    },
+    { message: 'URL must use http or https protocol' },
+  );
+
 export const CreateWishlistItemSchema = z.object({
   title: z.string().trim().min(1).max(200),
   comment: z.string().max(500).nullable().optional(),
-  url: z.string().url().max(1000).nullable().optional().or(z.literal('')),
-  imageUrl: z.string().url().max(1000).nullable().optional().or(z.literal('')),
+  url: HttpUrlSchema.nullable().optional().or(z.literal('')),
+  imageUrl: HttpUrlSchema.nullable().optional().or(z.literal('')),
   price: z.coerce.number().int().min(0).max(50_000_000).nullable().optional(),
   currency: CurrencyEnum.optional(),
   marketplace: z.string().max(40).nullable().optional(),
 });
 
 export const ParseMarketplaceUrlSchema = z.object({
-  url: z.string().trim().url().max(1000),
+  url: HttpUrlSchema,
 });
 
 export const UpdateDeliverySchema = z.object({
@@ -159,5 +198,22 @@ export const SendAiMessageSchema = z.object({
 
 export const ThankYouSchema = z.object({
   thankYouText: z.string().trim().min(1).max(1500),
-  thankYouPhotoUrl: z.string().max(1000).nullable().optional(),
+  thankYouPhotoUrl: z
+    .string()
+    .max(1000)
+    .refine(
+      (val) => {
+        if (val.startsWith('/uploads/')) {
+          return !val.includes('..');
+        }
+        try {
+          return new URL(val).protocol === 'https:';
+        } catch {
+          return false;
+        }
+      },
+      { message: 'Photo URL must start with /uploads/ or https://' },
+    )
+    .nullable()
+    .optional(),
 });

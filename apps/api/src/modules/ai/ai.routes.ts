@@ -1,6 +1,6 @@
 import OpenAI from 'openai';
 import type { FastifyInstance } from 'fastify';
-import { Currency, formatMoney, SendAiMessageSchema } from '@mystery-claus/shared';
+import { type Currency, formatMoney, SendAiMessageSchema } from '@mystery-claus/shared';
 import { env } from '../../config/env.js';
 import { prisma } from '../../lib/prisma.js';
 import { AppError } from '../../lib/errors.js';
@@ -25,6 +25,21 @@ function buildKaspiSearchUrl(query: string): string {
 
 function buildWbSearchUrl(query: string): string {
   return `https://www.wildberries.ru/catalog/0/search.aspx?search=${encodeURIComponent(query)}`;
+}
+
+function sanitizeHttpUrl(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 1000) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return parsed.toString();
+    }
+  } catch {
+    // Ignore invalid URL
+  }
+  return null;
 }
 
 export async function registerAiRoutes(app: FastifyInstance): Promise<void> {
@@ -77,7 +92,7 @@ export async function registerAiRoutes(app: FastifyInstance): Promise<void> {
           wishlist: {
             include: {
               items: { orderBy: { createdAt: 'desc' } },
-              aiMessages: { orderBy: { createdAt: 'asc' }, take: 20 },
+              aiMessages: { orderBy: { createdAt: 'desc' }, take: 20 },
             },
           },
         },
@@ -245,7 +260,7 @@ export async function registerAiRoutes(app: FastifyInstance): Promise<void> {
 
       const history: OpenAI.Chat.Completions.ChatCompletionMessageParam[] = [
         { role: 'system', content: systemPrompt },
-        ...wishlist.aiMessages.map((m) => ({
+        ...[...wishlist.aiMessages].reverse().map((m) => ({
           role: m.role as 'user' | 'assistant',
           content: m.content,
         })),
@@ -287,8 +302,8 @@ export async function registerAiRoutes(app: FastifyInstance): Promise<void> {
                   title: args.title.slice(0, 190),
                   price,
                   currency: groupCurrency,
-                  url: typeof args.url === 'string' ? args.url : null,
-                  imageUrl: typeof args.imageUrl === 'string' ? args.imageUrl : null,
+                  url: sanitizeHttpUrl(args.url),
+                  imageUrl: sanitizeHttpUrl(args.imageUrl),
                   marketplace: typeof args.marketplace === 'string' ? args.marketplace : 'kaspi',
                   comment: typeof args.comment === 'string' ? args.comment : null,
                   fitsBudget,
@@ -315,6 +330,12 @@ export async function registerAiRoutes(app: FastifyInstance): Promise<void> {
                 role: 'tool',
                 tool_call_id: call.id,
                 content: JSON.stringify({ updated: true }),
+              });
+            } else {
+              toolResults.push({
+                role: 'tool',
+                tool_call_id: call.id,
+                content: JSON.stringify({ skipped: true }),
               });
             }
           }

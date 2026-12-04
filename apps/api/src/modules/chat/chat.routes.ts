@@ -7,6 +7,46 @@ import { requireAuth } from '../auth/auth.middleware.js';
 import { notifyUser } from '../notifications/notifications.service.js';
 
 export async function registerChatRoutes(app: FastifyInstance): Promise<void> {
+  // Unread anonymous chat counts per channel (strictly never leaks giver IDs)
+  app.get<{ Params: { id: string } }>(
+    '/api/groups/:id/chat/unread',
+    { preHandler: [requireAuth] },
+    async (request) => {
+      const userId = request.currentUser!.id;
+      const groupId = request.params.id;
+
+      const myMember = await prisma.groupMember.findUnique({
+        where: { groupId_userId: { groupId, userId } },
+      });
+      if (!myMember) {
+        throw new AppError(403, 'FORBIDDEN', 'You are not a member of this group');
+      }
+
+      const [recipient, santa] = await Promise.all([
+        prisma.anonymousMessage.count({
+          where: {
+            assignment: { groupId, giverMemberId: myMember.id },
+            senderRole: 'RECEIVER',
+            readByOther: false,
+          },
+        }),
+        prisma.anonymousMessage.count({
+          where: {
+            assignment: { groupId, receiverMemberId: myMember.id },
+            senderRole: 'GIVER',
+            readByOther: false,
+          },
+        }),
+      ]);
+
+      return {
+        recipient,
+        santa,
+        total: recipient + santa,
+      };
+    },
+  );
+
   // Read messages in one of the 2 anonymous channels: "recipient" | "santa"
   app.get<{ Params: { id: string; channel: string } }>(
     '/api/groups/:id/chat/:channel',
@@ -23,57 +63,70 @@ export async function registerChatRoutes(app: FastifyInstance): Promise<void> {
         throw new AppError(403, 'FORBIDDEN', 'You are not a member of this group');
       }
 
-      const assignment =
-        channel === 'recipient'
-          ? await prisma.assignment.findUnique({
-              where: { giverMemberId: myMember.id },
-              include: {
-                receiverMember: {
-                  include: { user: { select: { displayName: true, avatarUrl: true } } },
-                },
-                messages: { orderBy: { createdAt: 'asc' } },
-              },
-            })
-          : await prisma.assignment.findUnique({
-              where: { receiverMemberId: myMember.id },
-              include: {
-                messages: { orderBy: { createdAt: 'asc' } },
-              },
-            });
+      let assignmentId: string;
+      let peer: { displayName: string; avatarUrl: string | null; isAnonymous: boolean };
+      let messages: Array<{
+        id: string;
+        senderRole: 'GIVER' | 'RECEIVER';
+        text: string;
+        createdAt: Date;
+      }>;
 
-      if (!assignment) {
-        throw new AppError(400, 'NOT_DRAWN', 'Чат доступен после проведения жеребьёвки');
+      if (channel === 'recipient') {
+        const assignment = await prisma.assignment.findUnique({
+          where: { giverMemberId: myMember.id },
+          include: {
+            receiverMember: {
+              include: { user: { select: { displayName: true, avatarUrl: true } } },
+            },
+            messages: { orderBy: { createdAt: 'asc' } },
+          },
+        });
+        if (!assignment) {
+          throw new AppError(400, 'NOT_DRAWN', 'Чат доступен после проведения жеребьёвки');
+        }
+        assignmentId = assignment.id;
+        peer = {
+          displayName: assignment.receiverMember.user.displayName,
+          avatarUrl: assignment.receiverMember.user.avatarUrl,
+          isAnonymous: false,
+        };
+        messages = assignment.messages;
+      } else {
+        const assignment = await prisma.assignment.findUnique({
+          where: { receiverMemberId: myMember.id },
+          include: {
+            messages: { orderBy: { createdAt: 'asc' } },
+          },
+        });
+        if (!assignment) {
+          throw new AppError(400, 'NOT_DRAWN', 'Чат доступен после проведения жеребьёвки');
+        }
+        assignmentId = assignment.id;
+        peer = {
+          displayName: 'Тайный Санта',
+          avatarUrl: '🎅',
+          isAnonymous: true,
+        };
+        messages = assignment.messages;
       }
 
       const otherRole = channel === 'recipient' ? 'RECEIVER' : 'GIVER';
       await prisma.anonymousMessage.updateMany({
         where: {
-          assignmentId: assignment.id,
+          assignmentId,
           senderRole: otherRole,
           readByOther: false,
         },
         data: { readByOther: true },
       });
 
-      const peer =
-        channel === 'recipient' && 'receiverMember' in assignment
-          ? {
-              displayName: assignment.receiverMember.user.displayName,
-              avatarUrl: assignment.receiverMember.user.avatarUrl,
-              isAnonymous: false,
-            }
-          : {
-              displayName: 'Тайный Санта',
-              avatarUrl: '🎅',
-              isAnonymous: true,
-            };
-
       const myRole = channel === 'recipient' ? 'GIVER' : 'RECEIVER';
 
       return {
         channel,
         peer,
-        messages: assignment.messages.map((m) => ({
+        messages: messages.map((m) => ({
           id: m.id,
           isMine: m.senderRole === myRole,
           senderRole: m.senderRole,

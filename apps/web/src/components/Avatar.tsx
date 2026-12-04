@@ -1,3 +1,5 @@
+import { resolveAssetUrl } from '../lib/api';
+
 interface AvatarProps {
   avatarUrl?: string | null;
   name?: string;
@@ -13,14 +15,18 @@ const SIZE_CLASSES = {
 };
 
 export function Avatar({ avatarUrl, name, size = 'md', className = '' }: AvatarProps) {
+  const resolvedUrl = resolveAssetUrl(avatarUrl);
   const isImageUrl = Boolean(
-    avatarUrl && (avatarUrl.startsWith('http://') || avatarUrl.startsWith('https://') || avatarUrl.startsWith('/')),
+    resolvedUrl &&
+      (resolvedUrl.startsWith('http://') ||
+        resolvedUrl.startsWith('https://') ||
+        resolvedUrl.startsWith('/')),
   );
 
-  if (isImageUrl && avatarUrl) {
+  if (isImageUrl && resolvedUrl) {
     return (
       <img
-        src={avatarUrl}
+        src={resolvedUrl}
         alt={name || 'Avatar'}
         className={`${SIZE_CLASSES[size]} rounded-full object-cover border border-festive-gold/30 bg-winter-800 ${className}`}
       />

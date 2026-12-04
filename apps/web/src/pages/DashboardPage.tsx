@@ -17,6 +17,7 @@ import {
 import { Currency, formatMoney } from '@mystery-claus/shared';
 import { useAuth } from '../context/AuthContext';
 import { ApiError, apiRequest } from '../lib/api';
+import { getDateLocale } from '../lib/i18n';
 
 interface GroupSummary {
   id: string;
@@ -39,9 +40,10 @@ function defaultDateTimeLocal(daysAhead: number): string {
 }
 
 export function DashboardPage() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { user } = useAuth();
   const navigate = useNavigate();
+  const dateLocale = getDateLocale(i18n.language);
 
   const [groups, setGroups] = useState<GroupSummary[]>([]);
   const [loading, setLoading] = useState(true);
@@ -96,7 +98,7 @@ export function DashboardPage() {
       setCreateOpen(false);
       navigate(`/groups/${res.group.id}`);
     } catch (err) {
-      setCreateError(err instanceof ApiError ? err.message : 'Не удалось создать группу');
+      setCreateError(err instanceof ApiError ? err.message : t('home.createError'));
     } finally {
       setCreating(false);
     }
@@ -114,7 +116,7 @@ export function DashboardPage() {
       setJoinOpen(false);
       navigate(`/groups/${res.groupId}`);
     } catch (err) {
-      setJoinError(err instanceof ApiError ? err.message : 'Не удалось присоединиться');
+      setJoinError(err instanceof ApiError ? err.message : t('home.joinError'));
     } finally {
       setJoining(false);
     }
@@ -124,20 +126,20 @@ export function DashboardPage() {
     if (status === 'OPEN') {
       return (
         <span className="rounded-full bg-amber-500/15 border border-amber-400/30 px-2.5 py-0.5 text-[11px] font-semibold text-amber-300">
-          Сбор участников
+          {t('home.statusOpen')}
         </span>
       );
     }
     if (status === 'DRAWN') {
       return (
         <span className="rounded-full bg-emerald-500/15 border border-emerald-400/30 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-300">
-          Жеребьёвка прошла 🎁
+          {t('home.statusDrawn')}
         </span>
       );
     }
     return (
       <span className="rounded-full bg-festive-gold/20 border border-festive-gold/40 px-2.5 py-0.5 text-[11px] font-semibold text-festive-gold">
-        Раскрытие ✨
+        {t('home.statusRevealed')}
       </span>
     );
   };
@@ -165,7 +167,7 @@ export function DashboardPage() {
       >
         <div className="mb-2 inline-flex items-center gap-1.5 rounded-full border border-festive-gold/30 bg-festive-gold/10 px-3 py-1 text-xs font-medium text-festive-gold">
           <Sparkles className="h-3.5 w-3.5" />
-          <span>Mystery Claus</span>
+          <span>{t('app.name')}</span>
         </div>
         <h1 className="text-2xl sm:text-3xl font-extrabold text-white">
           {t('home.welcome', { name: user?.displayName || '' })}
@@ -207,7 +209,9 @@ export function DashboardPage() {
 
       {/* My Groups List */}
       <section className="space-y-3">
-        <h2 className="text-lg font-bold text-white">Мои группы ({groups.length})</h2>
+        <h2 className="text-lg font-bold text-white">
+          {t('home.myGroups', { count: groups.length })}
+        </h2>
 
         {loading ? (
           <div className="flex justify-center py-10">
@@ -216,10 +220,8 @@ export function DashboardPage() {
         ) : groups.length === 0 ? (
           <div className="glass-card rounded-3xl p-8 text-center">
             <div className="mx-auto mb-3 text-4xl">🎄</div>
-            <p className="text-sm font-medium text-slate-200">У вас пока нет групп</p>
-            <p className="mt-1 text-xs text-slate-400">
-              Создайте свою группу как организатор или введите код приглашения от друзей.
-            </p>
+            <p className="text-sm font-medium text-slate-200">{t('home.emptyTitle')}</p>
+            <p className="mt-1 text-xs text-slate-400">{t('home.emptyDesc')}</p>
           </div>
         ) : (
           <div className="grid gap-4 sm:grid-cols-2">
@@ -235,7 +237,7 @@ export function DashboardPage() {
                       <h3 className="text-base font-bold text-white">{g.title}</h3>
                       {g.isOrganizer && (
                         <span
-                          title="Организатор"
+                          title={t('home.organizerBadge')}
                           className="inline-flex items-center gap-1 rounded-md bg-festive-gold/15 px-1.5 py-0.5 text-[10px] font-semibold text-festive-gold"
                         >
                           <Crown className="h-3 w-3" />
@@ -258,7 +260,7 @@ export function DashboardPage() {
                   </span>
                   <span className="inline-flex items-center gap-1 rounded-lg bg-winter-950/60 px-2.5 py-1">
                     <Calendar className="h-3.5 w-3.5 text-festive-pine" />
-                    {new Date(g.eventDate).toLocaleDateString('ru-RU')}
+                    {new Date(g.eventDate).toLocaleDateString(dateLocale)}
                   </span>
                 </div>
               </Link>
@@ -272,7 +274,7 @@ export function DashboardPage() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
           <div className="glass-card w-full max-w-md rounded-3xl p-6 max-h-[92dvh] overflow-y-auto">
             <div className="flex items-center justify-between">
-              <h2 className="text-lg font-extrabold text-white">Создать группу</h2>
+              <h2 className="text-lg font-extrabold text-white">{t('home.createModalTitle')}</h2>
               <button
                 type="button"
                 onClick={() => setCreateOpen(false)}
@@ -291,7 +293,7 @@ export function DashboardPage() {
             <form onSubmit={handleCreate} className="mt-4 space-y-4">
               <div>
                 <label className="mb-1 block text-xs font-medium text-slate-300">
-                  Название группы
+                  {t('home.groupTitleLabel')}
                 </label>
                 <input
                   type="text"
@@ -300,7 +302,7 @@ export function DashboardPage() {
                   maxLength={80}
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
-                  placeholder="Новый год в офисе / Друзья 2026"
+                  placeholder={t('home.groupTitlePlaceholder')}
                   className="w-full rounded-xl border border-white/15 bg-winter-950/70 px-3.5 py-2.5 text-sm text-white focus:border-festive-gold focus:outline-none"
                 />
               </div>
@@ -308,7 +310,7 @@ export function DashboardPage() {
               <div className="grid grid-cols-3 gap-2">
                 <div className="col-span-2">
                   <label className="mb-1 block text-xs font-medium text-slate-300">
-                    Бюджет подарка
+                    {t('home.budgetLabel')}
                   </label>
                   <input
                     type="number"
@@ -321,11 +323,13 @@ export function DashboardPage() {
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-slate-300">Валюта</label>
+                  <label className="mb-1 block text-xs font-medium text-slate-300">
+                    {t('home.currencyLabel')}
+                  </label>
                   <select
                     value={currency}
                     onChange={(e) => setCurrency(e.target.value as Currency)}
-                    className="w-full rounded-xl border border-white/15 bg-winter-950/70 px-3 py-2.5 text-sm text-white focus:border-festive-gold focus:outline-none"
+                    className="w-full rounded-xl border border-white/15 bg-winter-950/70 px-3.5 py-2.5 text-sm text-white focus:border-festive-gold focus:outline-none"
                   >
                     <option value="KZT">₸ KZT</option>
                     <option value="RUB">₽ RUB</option>
@@ -336,7 +340,7 @@ export function DashboardPage() {
 
               <div>
                 <label className="mb-1 block text-xs font-medium text-slate-300">
-                  Дата жеребьёвки (до этого времени можно вступить)
+                  {t('home.drawAtLabel')}
                 </label>
                 <input
                   type="datetime-local"
@@ -349,7 +353,7 @@ export function DashboardPage() {
 
               <div>
                 <label className="mb-1 block text-xs font-medium text-slate-300">
-                  Дата вручения подарков
+                  {t('home.eventDateLabel')}
                 </label>
                 <input
                   type="datetime-local"
@@ -367,7 +371,7 @@ export function DashboardPage() {
                   onChange={(e) => setAllowAnonymousDelivery(e.target.checked)}
                   className="h-4 w-4 accent-festive-gold"
                 />
-                <span>Разрешить анонимную доставку через ПВЗ / постамат</span>
+                <span>{t('home.allowDeliveryLabel')}</span>
               </label>
 
               <button
@@ -376,7 +380,7 @@ export function DashboardPage() {
                 className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-festive-red to-rose-600 py-3 text-sm font-bold text-white transition hover:brightness-110 disabled:opacity-60"
               >
                 {creating && <Loader2 className="h-4 w-4 animate-spin" />}
-                <span>Создать группу</span>
+                <span>{t('home.createSubmit')}</span>
               </button>
             </form>
           </div>
@@ -388,7 +392,7 @@ export function DashboardPage() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
           <div className="glass-card w-full max-w-sm rounded-3xl p-6">
             <div className="flex items-center justify-between">
-              <h2 className="text-lg font-extrabold text-white">Войти в группу</h2>
+              <h2 className="text-lg font-extrabold text-white">{t('home.joinModalTitle')}</h2>
               <button
                 type="button"
                 onClick={() => setJoinOpen(false)}
@@ -407,7 +411,7 @@ export function DashboardPage() {
             <form onSubmit={handleJoin} className="mt-4 space-y-4">
               <div>
                 <label className="mb-1 block text-xs font-medium text-slate-300">
-                  Код группы (например, MC-7X4K9)
+                  {t('home.joinCodeLabel')}
                 </label>
                 <input
                   type="text"
@@ -425,7 +429,7 @@ export function DashboardPage() {
                 className="flex w-full items-center justify-center gap-2 rounded-xl bg-festive-pine py-3 text-sm font-bold text-white transition hover:brightness-110 disabled:opacity-60"
               >
                 {joining && <Loader2 className="h-4 w-4 animate-spin" />}
-                <span>Присоединиться</span>
+                <span>{t('home.joinSubmit')}</span>
               </button>
             </form>
           </div>

@@ -1,4 +1,5 @@
 import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   Bot,
   CheckCircle2,
@@ -13,7 +14,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { Currency, DELIVERY_PROVIDERS, formatMoney } from '@mystery-claus/shared';
-import { ApiError, apiRequest } from '../lib/api';
+import { ApiError, apiRequest, isSafeHttpUrl } from '../lib/api';
 
 interface WishlistItemDto {
   id: string;
@@ -54,6 +55,7 @@ interface WishlistTabProps {
 }
 
 export function WishlistTab({ groupId, allowAnonymousDelivery, onUpdated }: WishlistTabProps) {
+  const { t } = useTranslation();
   const [wishlist, setWishlist] = useState<WishlistDto | null>(null);
   const [budgetAmount, setBudgetAmount] = useState(0);
   const [currency, setCurrency] = useState<Currency>('KZT');
@@ -113,11 +115,11 @@ export function WishlistTab({ groupId, allowAnonymousDelivery, onUpdated }: Wish
       setPickupPointNote(wRes.wishlist.pickupPointNote || '');
       setAiMessages(aiRes.messages);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Не удалось загрузить вишлист');
+      setError(err instanceof ApiError ? err.message : t('wishlist.loadError'));
     } finally {
       setLoading(false);
     }
-  }, [groupId]);
+  }, [groupId, t]);
 
   useEffect(() => {
     void loadWishlist();
@@ -148,7 +150,7 @@ export function WishlistTab({ groupId, allowAnonymousDelivery, onUpdated }: Wish
       if (res.product.imageUrl) setItemImage(res.product.imageUrl);
       setItemMarketplace(res.product.marketplace);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Не удалось распознать ссылку');
+      setError(err instanceof ApiError ? err.message : t('wishlist.parseError'));
     } finally {
       setParsingUrl(false);
     }
@@ -181,7 +183,7 @@ export function WishlistTab({ groupId, allowAnonymousDelivery, onUpdated }: Wish
       await loadWishlist();
       onUpdated?.();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Не удалось добавить товар');
+      setError(err instanceof ApiError ? err.message : t('wishlist.addError'));
     } finally {
       setAddingItem(false);
     }
@@ -248,12 +250,14 @@ export function WishlistTab({ groupId, allowAnonymousDelivery, onUpdated }: Wish
 
       if (res.pinnedItems.length > 0) {
         setPinnedToast(
-          `Закреплено в вишлисте: ${res.pinnedItems.map((i) => i.title).join(', ')}`,
+          t('wishlist.pinnedToast', {
+            items: res.pinnedItems.map((i) => i.title).join(', '),
+          }),
         );
         window.setTimeout(() => setPinnedToast(null), 5000);
       }
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Ошибка ИИ-ассистента');
+      setError(err instanceof ApiError ? err.message : t('wishlist.aiError'));
     } finally {
       setAiSending(false);
     }
@@ -266,6 +270,8 @@ export function WishlistTab({ groupId, allowAnonymousDelivery, onUpdated }: Wish
       </div>
     );
   }
+
+  const formattedBudget = formatMoney(budgetAmount, currency);
 
   return (
     <div className="space-y-5">
@@ -290,10 +296,9 @@ export function WishlistTab({ groupId, allowAnonymousDelivery, onUpdated }: Wish
               <Bot className="h-5 w-5" />
             </span>
             <div>
-              <h2 className="text-sm font-bold text-white">ИИ-помощник вишлиста (DeepSeek)</h2>
+              <h2 className="text-sm font-bold text-white">{t('wishlist.aiTitle')}</h2>
               <p className="text-[11px] text-slate-400">
-                Оценит бюджет ({formatMoney(budgetAmount, currency)}), подберёт варианты на Kaspi и
-                закрепит ссылки с Kaspi / WB / Ozon
+                {t('wishlist.aiSubtitle', { budget: formattedBudget })}
               </p>
             </div>
           </div>
@@ -303,13 +308,9 @@ export function WishlistTab({ groupId, allowAnonymousDelivery, onUpdated }: Wish
           {aiMessages.length === 0 ? (
             <div className="py-4 text-center text-xs text-slate-400 space-y-2">
               <Sparkles className="mx-auto h-6 w-6 text-festive-gold/70" />
-              <p>
-                Напишите, что вы любите или хотите на Новый год, либо сразу вставьте ссылку с
-                Kaspi, Wildberries или Ozon!
-              </p>
+              <p>{t('wishlist.aiEmptyPrompt')}</p>
               <p className="text-[11px] text-slate-500">
-                Пример: «Люблю кофе, настолки и уютные толстовки размера M. Что можно взять до{' '}
-                {formatMoney(budgetAmount, currency)}?»
+                {t('wishlist.aiExample', { budget: formattedBudget })}
               </p>
             </div>
           ) : (
@@ -338,7 +339,7 @@ export function WishlistTab({ groupId, allowAnonymousDelivery, onUpdated }: Wish
             type="text"
             value={aiInput}
             onChange={(e) => setAiInput(e.target.value)}
-            placeholder="Напишите пожелание или вставьте ссылку Kaspi / WB / Ozon..."
+            placeholder={t('wishlist.aiPlaceholder')}
             className="flex-1 rounded-xl border border-white/15 bg-winter-950/70 px-3.5 py-2.5 text-xs text-white placeholder:text-slate-500 focus:border-festive-gold focus:outline-none"
           />
           <button
@@ -347,7 +348,7 @@ export function WishlistTab({ groupId, allowAnonymousDelivery, onUpdated }: Wish
             className="inline-flex items-center gap-1.5 rounded-xl bg-festive-gold px-4 py-2.5 text-xs font-bold text-winter-950 transition hover:brightness-105 disabled:opacity-50"
           >
             {aiSending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
-            <span className="hidden sm:inline">Отправить</span>
+            <span className="hidden sm:inline">{t('wishlist.send')}</span>
           </button>
         </form>
       </div>
@@ -356,10 +357,10 @@ export function WishlistTab({ groupId, allowAnonymousDelivery, onUpdated }: Wish
       <div className="glass-card rounded-3xl p-5 space-y-4">
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-bold text-white">
-            Мои желания ({wishlist.items.length})
+            {t('wishlist.myWishes', { count: wishlist.items.length })}
           </h2>
           <span className="text-xs text-festive-gold font-semibold">
-            Бюджет: {formatMoney(budgetAmount, currency)}
+            {t('wishlist.budgetLabel', { budget: formattedBudget })}
           </span>
         </div>
 
@@ -397,12 +398,12 @@ export function WishlistTab({ groupId, allowAnonymousDelivery, onUpdated }: Wish
                     )}
                     {item.fitsBudget === true && (
                       <span className="rounded-md bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300">
-                        В бюджете
+                        {t('wishlist.fitsBudget')}
                       </span>
                     )}
                     {item.fitsBudget === false && (
                       <span className="rounded-md bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300">
-                        Выше бюджета
+                        {t('wishlist.overBudget')}
                       </span>
                     )}
                     {item.marketplace && (
@@ -416,14 +417,14 @@ export function WishlistTab({ groupId, allowAnonymousDelivery, onUpdated }: Wish
                     <p className="mt-1 text-xs text-slate-400 line-clamp-2">{item.comment}</p>
                   )}
 
-                  {item.url && (
+                  {isSafeHttpUrl(item.url) && (
                     <a
                       href={item.url}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="mt-1.5 inline-flex items-center gap-1 text-xs font-semibold text-sky-300 hover:underline"
                     >
-                      <span>Открыть ссылку</span>
+                      <span>{t('wishlist.openLink')}</span>
                       <ExternalLink className="h-3 w-3" />
                     </a>
                   )}
@@ -438,16 +439,14 @@ export function WishlistTab({ groupId, allowAnonymousDelivery, onUpdated }: Wish
           onSubmit={handleAddItem}
           className="rounded-2xl border border-white/10 bg-winter-950/50 p-4 space-y-3"
         >
-          <p className="text-xs font-bold text-slate-200">
-            Добавить позицию вручную или по ссылке Kaspi / WB / Ozon
-          </p>
+          <p className="text-xs font-bold text-slate-200">{t('wishlist.addManualTitle')}</p>
 
           <div className="flex gap-2">
             <input
               type="url"
               value={itemUrl}
               onChange={(e) => setItemUrl(e.target.value)}
-              placeholder="Ссылка на товар (Kaspi / WB / Ozon / любой сайт)"
+              placeholder={t('wishlist.urlPlaceholder')}
               className="flex-1 rounded-xl border border-white/15 bg-winter-900 px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:border-festive-gold focus:outline-none"
             />
             <button
@@ -456,8 +455,12 @@ export function WishlistTab({ groupId, allowAnonymousDelivery, onUpdated }: Wish
               onClick={handleParseUrl}
               className="inline-flex items-center gap-1.5 rounded-xl border border-festive-gold/35 bg-festive-gold/15 px-3 py-2 text-xs font-bold text-festive-gold hover:bg-festive-gold/25 disabled:opacity-50"
             >
-              {parsingUrl ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Link2 className="h-3.5 w-3.5" />}
-              <span>Подтянуть</span>
+              {parsingUrl ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Link2 className="h-3.5 w-3.5" />
+              )}
+              <span>{t('wishlist.parseButton')}</span>
             </button>
           </div>
 
@@ -467,7 +470,7 @@ export function WishlistTab({ groupId, allowAnonymousDelivery, onUpdated }: Wish
               required
               value={itemTitle}
               onChange={(e) => setItemTitle(e.target.value)}
-              placeholder="Название подарка *"
+              placeholder={t('wishlist.titlePlaceholder')}
               className="sm:col-span-2 rounded-xl border border-white/15 bg-winter-900 px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:border-festive-gold focus:outline-none"
             />
             <input
@@ -475,7 +478,7 @@ export function WishlistTab({ groupId, allowAnonymousDelivery, onUpdated }: Wish
               min={0}
               value={itemPrice}
               onChange={(e) => setItemPrice(e.target.value)}
-              placeholder={`Цена (${currency})`}
+              placeholder={t('wishlist.pricePlaceholder', { currency })}
               className="rounded-xl border border-white/15 bg-winter-900 px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:border-festive-gold focus:outline-none"
             />
           </div>
@@ -484,7 +487,7 @@ export function WishlistTab({ groupId, allowAnonymousDelivery, onUpdated }: Wish
             type="text"
             value={itemComment}
             onChange={(e) => setItemComment(e.target.value)}
-            placeholder="Комментарий (цвет, размер, аромат...)"
+            placeholder={t('wishlist.commentPlaceholder')}
             className="w-full rounded-xl border border-white/15 bg-winter-900 px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:border-festive-gold focus:outline-none"
           />
 
@@ -493,25 +496,29 @@ export function WishlistTab({ groupId, allowAnonymousDelivery, onUpdated }: Wish
             disabled={addingItem || !itemTitle.trim()}
             className="inline-flex items-center gap-1.5 rounded-xl bg-festive-pine px-4 py-2 text-xs font-bold text-white hover:brightness-110 disabled:opacity-50"
           >
-            {addingItem ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Plus className="h-3.5 w-3.5" />}
-            <span>Добавить в вишлист</span>
+            {addingItem ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Plus className="h-3.5 w-3.5" />
+            )}
+            <span>{t('wishlist.addButton')}</span>
           </button>
         </form>
       </div>
 
       {/* Anti-Wishlist, Sizes & Anonymous PVZ Delivery */}
       <form onSubmit={handleSaveMeta} className="glass-card rounded-3xl p-5 space-y-4">
-        <h2 className="text-sm font-bold text-white">Детали вишлиста и ПВЗ для доставки</h2>
+        <h2 className="text-sm font-bold text-white">{t('wishlist.detailsTitle')}</h2>
 
         <div>
           <label className="mb-1 block text-xs font-medium text-rose-200">
-            Что точно НЕ дарить (аллергии, нелюбимые вещи)
+            {t('wishlist.antiWishlistLabel')}
           </label>
           <textarea
             rows={2}
             value={antiWishlist}
             onChange={(e) => setAntiWishlist(e.target.value)}
-            placeholder="Например: без сладкого, не люблю сувениры и кружки, аллергия на цитрусы..."
+            placeholder={t('wishlist.antiWishlistPlaceholder')}
             className="w-full rounded-xl border border-white/15 bg-winter-950/70 px-3.5 py-2 text-xs text-white placeholder:text-slate-500 focus:border-festive-gold focus:outline-none"
           />
         </div>
@@ -519,26 +526,26 @@ export function WishlistTab({ groupId, allowAnonymousDelivery, onUpdated }: Wish
         <div className="grid gap-3 sm:grid-cols-2">
           <div>
             <label className="mb-1 block text-xs font-medium text-slate-300">
-              Размеры (одежда, обувь, кольца)
+              {t('wishlist.sizesLabel')}
             </label>
             <input
               type="text"
               value={sizes}
               onChange={(e) => setSizes(e.target.value)}
-              placeholder="Одежда M, носки 41-42"
+              placeholder={t('wishlist.sizesPlaceholder')}
               className="w-full rounded-xl border border-white/15 bg-winter-950/70 px-3.5 py-2 text-xs text-white placeholder:text-slate-500 focus:border-festive-gold focus:outline-none"
             />
           </div>
 
           <div>
             <label className="mb-1 block text-xs font-medium text-slate-300">
-              Интересы / хобби
+              {t('wishlist.notesLabel')}
             </label>
             <input
               type="text"
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
-              placeholder="Кофе, аниме, кемпинг, гаджеты..."
+              placeholder={t('wishlist.notesPlaceholder')}
               className="w-full rounded-xl border border-white/15 bg-winter-950/70 px-3.5 py-2 text-xs text-white placeholder:text-slate-500 focus:border-festive-gold focus:outline-none"
             />
           </div>
@@ -555,14 +562,11 @@ export function WishlistTab({ groupId, allowAnonymousDelivery, onUpdated }: Wish
               />
               <span className="flex items-center gap-1.5 text-xs font-bold text-emerald-200">
                 <MapPin className="h-4 w-4" />
-                <span>Анонимная доставка — указать ПВЗ / постамат рядом с домом</span>
+                <span>{t('wishlist.deliveryToggle')}</span>
               </span>
             </label>
 
-            <p className="text-[11px] text-slate-300">
-              Ваш домашний адрес и телефон не запрашиваются. Укажите только удобный пункт выдачи
-              рядом с домом — даритель отправит подарок туда и передаст вам код получения анонимно.
-            </p>
+            <p className="text-[11px] text-slate-300">{t('wishlist.deliveryDesc')}</p>
 
             {needsDelivery && (
               <div className="grid gap-2.5 sm:grid-cols-2 pt-1">
@@ -582,7 +586,7 @@ export function WishlistTab({ groupId, allowAnonymousDelivery, onUpdated }: Wish
                   type="text"
                   value={deliveryCity}
                   onChange={(e) => setDeliveryCity(e.target.value)}
-                  placeholder="Город (например, Алматы / Астана)"
+                  placeholder={t('wishlist.cityPlaceholder')}
                   className="rounded-xl border border-white/15 bg-winter-950/80 px-3 py-2 text-xs text-white placeholder:text-slate-500"
                 />
 
@@ -590,7 +594,7 @@ export function WishlistTab({ groupId, allowAnonymousDelivery, onUpdated }: Wish
                   type="text"
                   value={pickupPointAddress}
                   onChange={(e) => setPickupPointAddress(e.target.value)}
-                  placeholder="Адрес ПВЗ или постамата рядом с домом"
+                  placeholder={t('wishlist.pickupAddressPlaceholder')}
                   className="sm:col-span-2 rounded-xl border border-white/15 bg-winter-950/80 px-3 py-2 text-xs text-white placeholder:text-slate-500"
                 />
 
@@ -598,7 +602,7 @@ export function WishlistTab({ groupId, allowAnonymousDelivery, onUpdated }: Wish
                   type="text"
                   value={pickupPointNote}
                   onChange={(e) => setPickupPointNote(e.target.value)}
-                  placeholder="Подсказка (например, ТРЦ Mega, 1 этаж, постамат №2)"
+                  placeholder={t('wishlist.pickupNotePlaceholder')}
                   className="sm:col-span-2 rounded-xl border border-white/15 bg-winter-950/80 px-3 py-2 text-xs text-white placeholder:text-slate-500"
                 />
               </div>
@@ -610,7 +614,7 @@ export function WishlistTab({ groupId, allowAnonymousDelivery, onUpdated }: Wish
           {metaSaved ? (
             <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-300">
               <CheckCircle2 className="h-4 w-4" />
-              Сохранено!
+              {t('wishlist.saved')}
             </span>
           ) : (
             <span />
@@ -621,8 +625,12 @@ export function WishlistTab({ groupId, allowAnonymousDelivery, onUpdated }: Wish
             disabled={savingMeta}
             className="inline-flex items-center gap-2 rounded-xl bg-festive-gold px-5 py-2.5 text-xs font-bold text-winter-950 transition hover:brightness-105 disabled:opacity-60"
           >
-            {savingMeta ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-            <span>Сохранить вишлист и ПВЗ</span>
+            {savingMeta ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <Save className="h-4 w-4" />
+            )}
+            <span>{t('wishlist.saveButton')}</span>
           </button>
         </div>
       </form>

@@ -179,12 +179,17 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
         include: { user: true },
       });
 
-      if (!record || record.expiresAt < new Date()) {
+      if (!record || record.purpose !== 'LOGIN' || record.expiresAt < new Date()) {
         return { status: 'EXPIRED' as const };
       }
 
       if (!record.confirmed || !record.user) {
         return { status: 'PENDING' as const };
+      }
+
+      if (record.user.isDeleted) {
+        await prisma.telegramAuthToken.delete({ where: { id: record.id } }).catch(() => {});
+        return { status: 'EXPIRED' as const };
       }
 
       // Consume token on successful poll so it cannot be replayed

@@ -147,7 +147,7 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
       throw new AppError(
         503,
         'BOT_NOT_CONFIGURED',
-        'Telegram bot login is not configured yet. Please use Email login or configure TELEGRAM_BOT_TOKEN.',
+        'Вход через Telegram временно недоступен. Пожалуйста, войдите по Email.',
       );
     }
 

@@ -10,8 +10,17 @@ build/
 
 # Environment & secrets
 .env
-.env.local
-.env.*.local
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+secrets/
+
+# Internal docs & task specs (never publish to git)
+SSOT.md
+PHASES.md
+*.pdf
 
 # Uploads & runtime data
 apps/api/uploads/

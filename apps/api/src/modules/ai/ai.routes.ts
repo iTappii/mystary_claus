@@ -159,10 +159,10 @@ export async function registerAiRoutes(app: FastifyInstance): Promise<void> {
             })
             .join('\n');
 
-          replyText = `Закрепил товар(ы) по ссылке в твоём вишлисте:\n${summary}\n\n(Чтобы включить полноценный диалог с ИИ-подбором на Kaspi, добавь \`DEEPSEEK_API_KEY\` в \`.env\` на сервере.)`;
+          replyText = `Закрепил товар(ы) по ссылке в твоём вишлисте:\n${summary}`;
         } else {
           const searchLink = buildKaspiSearchUrl(content.slice(0, 60));
-          replyText = `Я получил твоё пожелание! Бюджет этой группы — **${budgetFormatted}**.\n\nМожешь посмотреть варианты на Kaspi Магазине: ${searchLink} и просто скинуть мне ссылку сюда — я сразу закреплю товар в вишлисте!\n\n*(Для полного ИИ-ассистента DeepSeek пропиши \`DEEPSEEK_API_KEY\` в \`.env\`.)*`;
+          replyText = `Я получил твоё пожелание! Бюджет этой группы — **${budgetFormatted}**.\n\nПосмотри подходящие варианты на Kaspi Магазине: ${searchLink} и просто скинь мне ссылку сюда — я сразу закреплю товар в твоём вишлисте!`;
         }
 
         const assistantMsg = await prisma.aiChatMessage.create({

@@ -77,6 +77,10 @@ const MESSAGES = {
     'notif.detectiveClueSubmitted.title': 'Тайный Санта оставил улику! 🕵️',
     'notif.detectiveClueSubmitted.body': 'На детективном столе в «{groupTitle}» открылась новая подсказка.',
 
+    'notif.dropoutReassigned.title': 'Новый получатель в «{groupTitle}» 🔄',
+    'notif.dropoutReassigned.body':
+      'Один из участников вышел из группы — мы автоматически подобрали нового получателя, чтобы никто не остался без подарка.',
+
     // Delivery status descriptions (for notifications)
     'delivery.status.NONE': 'Статус доставки обновлён',
     'delivery.status.PREPARING': 'Санта готовит посылку к отправке',
@@ -159,6 +163,10 @@ const MESSAGES = {
 
     'notif.detectiveClueSubmitted.title': 'Құпия Аяз Ата айғақ қалдырды! 🕵️',
     'notif.detectiveClueSubmitted.body': '«{groupTitle}» детектив үстелінде жаңа кеңес ашылды.',
+
+    'notif.dropoutReassigned.title': '«{groupTitle}» тобында жаңа алушы 🔄',
+    'notif.dropoutReassigned.body':
+      'Қатысушылардың бірі топтан шықты — ешкім сыйлықсыз қалмауы үшін саған жаңа алушы автоматты түрде таңдалды.',
 
     // Delivery status descriptions
     'delivery.status.NONE': 'Жеткізу мәртебесі жаңартылды',
@@ -243,6 +251,10 @@ const MESSAGES = {
 
     'notif.detectiveClueSubmitted.title': 'Your Secret Santa dropped a clue! 🕵️',
     'notif.detectiveClueSubmitted.body': 'A new clue has appeared on your detective board in "{groupTitle}".',
+
+    'notif.dropoutReassigned.title': 'Updated gift recipient in "{groupTitle}" 🔄',
+    'notif.dropoutReassigned.body':
+      'A participant left the group — we automatically reassigned your recipient so nobody is left without a gift.',
 
     // Delivery status descriptions
     'delivery.status.NONE': 'Delivery status updated',

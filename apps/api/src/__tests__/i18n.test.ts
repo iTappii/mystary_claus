@@ -55,6 +55,8 @@ const TEMPLATE_TEST_PARAMS: Record<BackendTranslationKey, Record<string, string 
   'notif.detectiveRoundAdded.body': { roundTitle: 'Улика #1' },
   'notif.detectiveClueSubmitted.title': {},
   'notif.detectiveClueSubmitted.body': { groupTitle: 'Office Santa' },
+  'notif.dropoutReassigned.title': { groupTitle: 'Office Santa' },
+  'notif.dropoutReassigned.body': {},
   'delivery.status.NONE': {},
   'delivery.status.PREPARING': {},
   'delivery.status.SHIPPED': {},

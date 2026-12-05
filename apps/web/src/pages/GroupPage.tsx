@@ -1328,8 +1328,8 @@ export function GroupPage() {
               ) : null}
             </div>
 
-            {/* Subtle Leave Group action for non-organizer before draw */}
-            {group.status === 'OPEN' && !group.isOrganizer && (
+            {/* Subtle Leave Group action for non-organizer (before reveal; auto-heals pairs if DRAWN!) */}
+            {group.status !== 'REVEALED' && !group.isOrganizer && (
               <button
                 type="button"
                 onClick={() => setLeaveConfirmOpen(true)}
@@ -1455,9 +1455,11 @@ export function GroupPage() {
                         ? t('graph.removeMembersHint', {
                             defaultValue: 'Вы можете удалить участника до начала жеребьёвки.',
                           })
-                        : t('graph.drawDoneMembersHint', {
-                            defaultValue: 'Жеребьёвка уже проведена — состав участников зафиксирован.',
-                          })}
+                        : group.status === 'DRAWN'
+                          ? 'Если участник слился после жеребьёвки, его можно удалить — система автоматически переподберёт пары по похожему вишлисту (или на оставшегося без дарителя), чтобы никто не остался без подарка.'
+                          : t('graph.drawDoneMembersHint', {
+                              defaultValue: 'Жеребьёвка уже проведена — состав участников зафиксирован.',
+                            })}
                     </p>
                     {group.members.map((m) => (
                       <div
@@ -1478,7 +1480,7 @@ export function GroupPage() {
                           </div>
                         </div>
 
-                        {group.status === 'OPEN' && !m.isOrganizer && (
+                        {group.status !== 'REVEALED' && !m.isOrganizer && (
                           <button
                             type="button"
                             onClick={() => setMemberToRemove(m)}

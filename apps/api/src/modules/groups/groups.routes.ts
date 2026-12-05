@@ -10,8 +10,11 @@ import {
 } from '@mystery-claus/shared';
 import { prisma } from '../../lib/prisma.js';
 import { AppError } from '../../lib/errors.js';
+import { tBackend } from '../../lib/i18n.js';
 import { requireAuth } from '../auth/auth.middleware.js';
 import { executeGroupDraw } from '../draw/draw.service.js';
+import { removeMemberAndHealDraw } from '../draw/dropout.service.js';
+import { notifyUser } from '../notifications/notifications.service.js';
 
 const INVITE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
@@ -493,7 +496,7 @@ export async function registerGroupRoutes(app: FastifyInstance): Promise<void> {
     },
   );
 
-  // Leave group (non-organizer member only, before draw; locked with FOR UPDATE)
+  // Leave group (non-organizer member; if DRAWN, automatically heals pairs so nobody loses their gift!)
   app.post<{ Params: { id: string } }>(
     '/api/groups/:id/leave',
     { preHandler: [requireAuth] },
@@ -501,7 +504,7 @@ export async function registerGroupRoutes(app: FastifyInstance): Promise<void> {
       const userId = request.currentUser!.id;
       const groupId = request.params.id;
 
-      await prisma.$transaction(async (tx) => {
+      const outcome = await prisma.$transaction(async (tx) => {
         await tx.$queryRaw`SELECT id FROM "Group" WHERE id = ${groupId} FOR UPDATE`;
 
         const group = await tx.group.findUnique({ where: { id: groupId } });
@@ -522,18 +525,39 @@ export async function registerGroupRoutes(app: FastifyInstance): Promise<void> {
             'Organizer cannot leave their own group',
           );
         }
-        if (group.status !== 'OPEN') {
-          throw new AppError(400, 'GROUP_CLOSED', 'Cannot leave a group after the draw');
+        if (group.status === 'REVEALED') {
+          throw new AppError(400, 'GROUP_CLOSED', 'Cannot leave a group after the reveal');
+        }
+
+        if (group.status === 'DRAWN') {
+          const heal = await removeMemberAndHealDraw(tx, groupId, member.id);
+          return { groupTitle: group.title, reassignedUserIds: heal.reassignedGiverUserIds };
         }
 
         await tx.groupMember.delete({ where: { id: member.id } });
+        return { groupTitle: group.title, reassignedUserIds: [] as string[] };
       });
+
+      if (outcome.reassignedUserIds.length > 0) {
+        void Promise.allSettled(
+          outcome.reassignedUserIds.map((uid) =>
+            notifyUser(uid, (locale) => ({
+              type: 'DRAW_COMPLETED',
+              title: tBackend(locale, 'notif.dropoutReassigned.title', {
+                groupTitle: outcome.groupTitle,
+              }),
+              body: tBackend(locale, 'notif.dropoutReassigned.body'),
+              linkUrl: `/groups/${groupId}?tab=recipient`,
+            })),
+          ),
+        );
+      }
 
       return reply.status(204).send();
     },
   );
 
-  // Remove member (organizer only, before draw; locked with FOR UPDATE)
+  // Remove member (organizer only; if DRAWN, automatically heals pairs by similar wishlist / orphaned receiver!)
   app.delete<{ Params: { id: string; memberId: string } }>(
     '/api/groups/:id/members/:memberId',
     { preHandler: [requireAuth] },
@@ -541,7 +565,7 @@ export async function registerGroupRoutes(app: FastifyInstance): Promise<void> {
       const userId = request.currentUser!.id;
       const { id: groupId, memberId } = request.params;
 
-      await prisma.$transaction(async (tx) => {
+      const outcome = await prisma.$transaction(async (tx) => {
         await tx.$queryRaw`SELECT id FROM "Group" WHERE id = ${groupId} FOR UPDATE`;
 
         const group = await tx.group.findUnique({ where: { id: groupId } });
@@ -549,8 +573,8 @@ export async function registerGroupRoutes(app: FastifyInstance): Promise<void> {
         if (group.organizerId !== userId) {
           throw new AppError(403, 'FORBIDDEN', 'Only the organizer can remove members');
         }
-        if (group.status !== 'OPEN') {
-          throw new AppError(400, 'GROUP_CLOSED', 'Cannot remove members after the draw');
+        if (group.status === 'REVEALED') {
+          throw new AppError(400, 'GROUP_CLOSED', 'Cannot remove members after the reveal');
         }
 
         const member = await tx.groupMember.findUnique({ where: { id: memberId } });
@@ -561,8 +585,29 @@ export async function registerGroupRoutes(app: FastifyInstance): Promise<void> {
           throw new AppError(400, 'CANNOT_REMOVE_ORGANIZER', 'Organizer cannot remove themselves');
         }
 
+        if (group.status === 'DRAWN') {
+          const heal = await removeMemberAndHealDraw(tx, groupId, memberId);
+          return { groupTitle: group.title, reassignedUserIds: heal.reassignedGiverUserIds };
+        }
+
         await tx.groupMember.delete({ where: { id: memberId } });
+        return { groupTitle: group.title, reassignedUserIds: [] as string[] };
       });
+
+      if (outcome.reassignedUserIds.length > 0) {
+        void Promise.allSettled(
+          outcome.reassignedUserIds.map((uid) =>
+            notifyUser(uid, (locale) => ({
+              type: 'DRAW_COMPLETED',
+              title: tBackend(locale, 'notif.dropoutReassigned.title', {
+                groupTitle: outcome.groupTitle,
+              }),
+              body: tBackend(locale, 'notif.dropoutReassigned.body'),
+              linkUrl: `/groups/${groupId}?tab=recipient`,
+            })),
+          ),
+        );
+      }
 
       return reply.status(204).send();
     },

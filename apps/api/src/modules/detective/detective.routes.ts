@@ -581,88 +581,95 @@ export async function registerDetectiveRoutes(app: FastifyInstance): Promise<voi
         throw new AppError(400, 'VALIDATION_ERROR', 'Invalid suspect member');
       }
 
-      const [receivedAssignment, existingGuesses] = await Promise.all([
-        prisma.assignment.findUnique({
-          where: { receiverMemberId: myMember.id },
-          include: {
-            giverMember: {
-              include: {
-                user: { select: { displayName: true, avatarUrl: true } },
+      const result = await prisma.$transaction(async (tx) => {
+        // Serialize concurrent guess attempts for this member to prevent race-condition brute-force
+        await tx.$executeRaw`SELECT id FROM "GroupMember" WHERE id = ${myMember.id} FOR UPDATE`;
+
+        const [receivedAssignment, existingGuesses] = await Promise.all([
+          tx.assignment.findUnique({
+            where: { receiverMemberId: myMember.id },
+            include: {
+              giverMember: {
+                include: {
+                  user: { select: { displayName: true, avatarUrl: true } },
+                },
               },
             },
+          }),
+          tx.santaGuess.findMany({
+            where: { groupId, guesserMemberId: myMember.id },
+            orderBy: { createdAt: 'asc' },
+          }),
+        ]);
+
+        if (!receivedAssignment) {
+          throw new AppError(400, 'NOT_DRAWN', 'Assignment not found');
+        }
+
+        if (existingGuesses.some((g) => g.isCorrect)) {
+          throw new AppError(400, 'VALIDATION_ERROR', 'You have already solved your Secret Santa');
+        }
+
+        if (existingGuesses.some((g) => g.guessedMemberId === guessedMemberId)) {
+          throw new AppError(400, 'VALIDATION_ERROR', 'You already tried this suspect');
+        }
+
+        if (existingGuesses.length >= myMember.group.guessAttemptsLimit) {
+          throw new AppError(400, 'VALIDATION_ERROR', 'No guess attempts remaining');
+        }
+
+        const lastGuessAt =
+          existingGuesses.length > 0 ? existingGuesses[existingGuesses.length - 1].createdAt : null;
+        const guessWindow = computeGuessWindow({
+          status: myMember.group.status,
+          hasSolved: false,
+          attemptsRemaining: myMember.group.guessAttemptsLimit - existingGuesses.length,
+          drawCreatedAt: receivedAssignment.createdAt,
+          lastGuessAt,
+          unlockDelayHours: myMember.group.guessUnlockDelayHours,
+          cooldownHours: myMember.group.guessCooldownHours,
+        });
+
+        if (!guessWindow.canGuessNow) {
+          throw new AppError(
+            400,
+            'GUESS_LOCKED',
+            guessWindow.guessLockReason === 'INITIAL_LOCK'
+              ? 'Первые пару дней после жеребьёвки угадывать нельзя — собирай улики!'
+              : 'Попытка на перезарядке — подожди пару дней до следующей попытки!',
+            { nextGuessAt: guessWindow.nextGuessAt, reason: guessWindow.guessLockReason },
+          );
+        }
+
+        const isCorrect = receivedAssignment.giverMemberId === guessedMemberId;
+        await tx.santaGuess.create({
+          data: {
+            groupId,
+            guesserMemberId: myMember.id,
+            guessedMemberId,
+            isCorrect,
           },
-        }),
-        prisma.santaGuess.findMany({
-          where: { groupId, guesserMemberId: myMember.id },
-          orderBy: { createdAt: 'asc' },
-        }),
-      ]);
+        });
 
-      if (!receivedAssignment) {
-        throw new AppError(400, 'NOT_DRAWN', 'Assignment not found');
-      }
+        const attemptsUsed = existingGuesses.length + 1;
+        const attemptsRemaining = isCorrect
+          ? 0
+          : Math.max(0, myMember.group.guessAttemptsLimit - attemptsUsed);
 
-      if (existingGuesses.some((g) => g.isCorrect)) {
-        throw new AppError(400, 'VALIDATION_ERROR', 'You have already solved your Secret Santa');
-      }
-
-      if (existingGuesses.some((g) => g.guessedMemberId === guessedMemberId)) {
-        throw new AppError(400, 'VALIDATION_ERROR', 'You already tried this suspect');
-      }
-
-      if (existingGuesses.length >= myMember.group.guessAttemptsLimit) {
-        throw new AppError(400, 'VALIDATION_ERROR', 'No guess attempts remaining');
-      }
-
-      const lastGuessAt =
-        existingGuesses.length > 0 ? existingGuesses[existingGuesses.length - 1].createdAt : null;
-      const guessWindow = computeGuessWindow({
-        status: myMember.group.status,
-        hasSolved: false,
-        attemptsRemaining: myMember.group.guessAttemptsLimit - existingGuesses.length,
-        drawCreatedAt: receivedAssignment.createdAt,
-        lastGuessAt,
-        unlockDelayHours: myMember.group.guessUnlockDelayHours,
-        cooldownHours: myMember.group.guessCooldownHours,
-      });
-
-      if (!guessWindow.canGuessNow) {
-        throw new AppError(
-          400,
-          'GUESS_LOCKED',
-          guessWindow.guessLockReason === 'INITIAL_LOCK'
-            ? 'Первые пару дней после жеребьёвки угадывать нельзя — собирай улики!'
-            : 'Попытка на перезарядке — подожди пару дней до следующей попытки!',
-          { nextGuessAt: guessWindow.nextGuessAt, reason: guessWindow.guessLockReason },
-        );
-      }
-
-      const isCorrect = receivedAssignment.giverMemberId === guessedMemberId;
-      await prisma.santaGuess.create({
-        data: {
-          groupId,
-          guesserMemberId: myMember.id,
-          guessedMemberId,
+        return {
           isCorrect,
-        },
+          attemptsUsed,
+          attemptsRemaining,
+          solvedSanta: isCorrect
+            ? {
+                displayName: receivedAssignment.giverMember.user.displayName,
+                avatarUrl: receivedAssignment.giverMember.user.avatarUrl,
+              }
+            : null,
+        };
       });
 
-      const attemptsUsed = existingGuesses.length + 1;
-      const attemptsRemaining = isCorrect
-        ? 0
-        : Math.max(0, myMember.group.guessAttemptsLimit - attemptsUsed);
-
-      return {
-        isCorrect,
-        attemptsUsed,
-        attemptsRemaining,
-        solvedSanta: isCorrect
-          ? {
-              displayName: receivedAssignment.giverMember.user.displayName,
-              avatarUrl: receivedAssignment.giverMember.user.avatarUrl,
-            }
-          : null,
-      };
+      return result;
     },
   );
 }

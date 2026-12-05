@@ -1,4 +1,5 @@
 import type { Prisma } from '@prisma/client';
+import { AppError } from '../../lib/errors.js';
 
 export interface DropoutHealResult {
   reassignedGiverUserIds: string[];
@@ -88,6 +89,14 @@ export async function removeMemberAndHealDraw(
   const isAllowed = (fromId: string, toId: string) =>
     fromId !== toId && !excludedSet.has(`${fromId}->${toId}`);
 
+  if (members.length <= 2) {
+    throw new AppError(
+      400,
+      'MIN_MEMBERS_REQUIRED',
+      'At least 2 members must remain in an active Secret Santa game',
+    );
+  }
+
   // Remove the dropped member (cascades their broken incoming/outgoing assignments)
   await tx.groupMember.delete({ where: { id: droppedMemberId } });
 
@@ -99,16 +108,37 @@ export async function removeMemberAndHealDraw(
   const receiverB = outgoingFromDropped.receiverMemberId;
   const giverAUserId = memberById.get(giverA)?.userId;
 
-  // Edge case: A and X were a 2-cycle (A -> X -> A). Splice A into another active cycle if possible.
+  const resetDetectiveGuessesFor = async (memberIds: string[]) => {
+    if (memberIds.length === 0) return;
+    await tx.santaGuess.deleteMany({
+      where: {
+        groupId,
+        guesserMemberId: { in: memberIds },
+      },
+    });
+  };
+
+  // Edge case: A and X were a 2-cycle (A -> X -> A). Splice A into another active cycle.
   if (giverA === receiverB) {
-    const otherAssignment = assignments.find(
+    const eligibleOthers = assignments.filter(
       (a) =>
         a.giverMemberId !== droppedMemberId &&
         a.receiverMemberId !== droppedMemberId &&
         a.giverMemberId !== giverA &&
-        a.receiverMemberId !== giverA &&
-        !a.giftBought,
+        a.receiverMemberId !== giverA,
     );
+    const otherAssignment =
+      eligibleOthers.find(
+        (a) =>
+          !a.giftBought &&
+          isAllowed(a.giverMemberId, giverA) &&
+          isAllowed(giverA, a.receiverMemberId),
+      ) ??
+      eligibleOthers.find((a) => !a.giftBought) ??
+      eligibleOthers.find(
+        (a) => isAllowed(a.giverMemberId, giverA) && isAllowed(giverA, a.receiverMemberId),
+      ) ??
+      eligibleOthers[0];
 
     if (otherAssignment) {
       await tx.assignment.delete({ where: { id: otherAssignment.id } });
@@ -126,6 +156,7 @@ export async function removeMemberAndHealDraw(
           receiverMemberId: otherAssignment.receiverMemberId,
         },
       });
+      await resetDetectiveGuessesFor([giverA, otherAssignment.receiverMemberId]);
 
       const notifyIds = [
         giverAUserId,
@@ -139,11 +170,13 @@ export async function removeMemberAndHealDraw(
   }
 
   // Try matching A to a remaining receiver M with the MOST SIMILAR wishlist to X
+  // (or any exclusion-safe swap if direct bridge A -> B violates an exclusion)
   const droppedTokens = extractWishlistTokens(droppedMember?.wishlist);
   const receiverBTokens = extractWishlistTokens(memberById.get(receiverB)?.wishlist);
   const directSimilarity = computeWishlistSimilarity(droppedTokens, receiverBTokens);
+  const directAllowed = isAllowed(giverA, receiverB);
 
-  if (droppedTokens.size > 0) {
+  if (droppedTokens.size > 0 || !directAllowed) {
     let bestCandidate: {
       assignment: (typeof assignments)[number];
       score: number;
@@ -163,8 +196,8 @@ export async function removeMemberAndHealDraw(
         continue;
       }
 
-      // Never disrupt a Santa who already bought their gift
-      if (candidateAssignment.giftBought || candidateAssignment.giftReceived) {
+      // Never disrupt a Santa who already bought their gift (unless direct bridge is forbidden)
+      if (directAllowed && (candidateAssignment.giftBought || candidateAssignment.giftReceived)) {
         continue;
       }
 
@@ -175,7 +208,8 @@ export async function removeMemberAndHealDraw(
       const mTokens = extractWishlistTokens(memberById.get(mId)?.wishlist);
       const score = computeWishlistSimilarity(droppedTokens, mTokens);
 
-      if (score > directSimilarity && score > 0 && (!bestCandidate || score > bestCandidate.score)) {
+      const qualifies = !directAllowed ? true : score > directSimilarity && score > 0;
+      if (qualifies && (!bestCandidate || score > bestCandidate.score)) {
         bestCandidate = { assignment: candidateAssignment, score };
       }
     }
@@ -201,6 +235,7 @@ export async function removeMemberAndHealDraw(
           receiverMemberId: receiverB,
         },
       });
+      await resetDetectiveGuessesFor([mId, receiverB]);
 
       const notifyIds = [giverAUserId, memberById.get(sM)?.userId].filter((id): id is string =>
         Boolean(id),
@@ -216,10 +251,11 @@ export async function removeMemberAndHealDraw(
       groupId,
       giverMemberId: giverA,
       receiverMemberId: receiverB,
-      giftBought: incomingToDropped.giftBought,
-      giftBoughtAt: incomingToDropped.giftBoughtAt,
+      giftBought: false,
+      giftBoughtAt: null,
     },
   });
+  await resetDetectiveGuessesFor([receiverB]);
 
   return {
     reassignedGiverUserIds: giverAUserId ? [giverAUserId] : [],

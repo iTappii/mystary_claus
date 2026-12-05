@@ -185,6 +185,7 @@ describe('serializeUser', () => {
       avatarUrl: '🎅',
       locale: 'ru',
       isDeleted: false,
+      tokenVersion: 0,
       createdAt: new Date('2026-12-01T10:00:00.000Z'),
       updatedAt: new Date('2026-12-02T10:00:00.000Z'),
     };
@@ -225,6 +226,7 @@ describe('serializeUser', () => {
       avatarUrl: null,
       locale: 'en',
       isDeleted: false,
+      tokenVersion: 0,
       createdAt: new Date('2026-12-01T10:00:00.000Z'),
       updatedAt: new Date('2026-12-01T10:00:00.000Z'),
     };

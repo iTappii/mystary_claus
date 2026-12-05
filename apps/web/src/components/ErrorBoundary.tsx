@@ -15,6 +15,20 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
     hasError: false,
   };
 
+  private handleLanguageChange = (): void => {
+    if (this.state.hasError) {
+      this.forceUpdate();
+    }
+  };
+
+  public componentDidMount(): void {
+    i18n.on('languageChanged', this.handleLanguageChange);
+  }
+
+  public componentWillUnmount(): void {
+    i18n.off('languageChanged', this.handleLanguageChange);
+  }
+
   public static getDerivedStateFromError(): ErrorBoundaryState {
     return { hasError: true };
   }
@@ -44,10 +58,13 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
             <AlertTriangle className="h-7 w-7" />
           </div>
           <h1 className="text-xl font-extrabold text-white">
-            {i18n.t('errorBoundary.title')}
+            {i18n.t('errorBoundary.title', { defaultValue: 'Something went wrong' })}
           </h1>
           <p className="mt-2 text-xs sm:text-sm leading-relaxed text-slate-300">
-            {i18n.t('errorBoundary.desc')}
+            {i18n.t('errorBoundary.desc', {
+              defaultValue:
+                'An unexpected error occurred. Try reloading the page or returning home.',
+            })}
           </p>
 
           <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
@@ -57,7 +74,9 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
               className="inline-flex items-center gap-2 rounded-xl bg-festive-gold px-4 py-2.5 text-xs font-bold text-winter-950 transition hover:brightness-105"
             >
               <RefreshCw className="h-4 w-4" />
-              <span>{i18n.t('errorBoundary.reload')}</span>
+              <span>
+                {i18n.t('errorBoundary.reload', { defaultValue: 'Reload page' })}
+              </span>
             </button>
             <button
               type="button"
@@ -65,7 +84,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
               className="inline-flex items-center gap-2 rounded-xl border border-white/15 bg-winter-800/80 px-4 py-2.5 text-xs font-semibold text-white transition hover:border-festive-gold/40"
             >
               <Home className="h-4 w-4" />
-              <span>{i18n.t('errorBoundary.goHome')}</span>
+              <span>{i18n.t('errorBoundary.goHome', { defaultValue: 'Go home' })}</span>
             </button>
           </div>
         </div>

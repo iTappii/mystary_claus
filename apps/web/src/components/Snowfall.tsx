@@ -1,8 +1,12 @@
-import { useMemo } from 'react';
+import { type CSSProperties, useMemo } from 'react';
 
 interface SnowfallProps {
   enabled: boolean;
 }
+
+type SnowflakeStyle = CSSProperties & {
+  '--flake-opacity': string;
+};
 
 export function Snowfall({ enabled }: SnowfallProps) {
   const flakes = useMemo(
@@ -22,20 +26,24 @@ export function Snowfall({ enabled }: SnowfallProps) {
 
   return (
     <div aria-hidden="true" className="pointer-events-none fixed inset-0 overflow-hidden z-0">
-      {flakes.map((flake) => (
-        <span
-          key={flake.id}
-          className="snowflake rounded-full bg-white"
-          style={{
-            left: flake.left,
-            width: `${flake.size}px`,
-            height: `${flake.size}px`,
-            opacity: flake.opacity,
-            animationDuration: `${flake.duration}s`,
-            animationDelay: `${flake.delay}s`,
-          }}
-        />
-      ))}
+      {flakes.map((flake) => {
+        const style: SnowflakeStyle = {
+          left: flake.left,
+          width: `${flake.size}px`,
+          height: `${flake.size}px`,
+          '--flake-opacity': String(flake.opacity),
+          animationDuration: `${flake.duration}s`,
+          animationDelay: `${flake.delay}s`,
+        };
+
+        return (
+          <span
+            key={flake.id}
+            className="snowflake rounded-full bg-white"
+            style={style}
+          />
+        );
+      })}
     </div>
   );
 }

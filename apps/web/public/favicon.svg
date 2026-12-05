@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#13263A" />
+      <stop offset="100%" stop-color="#0B1622" />
+    </linearGradient>
+    <linearGradient id="red" x1="16" y1="18" x2="48" y2="54" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#EE3B4B" />
+      <stop offset="100%" stop-color="#C21F2E" />
+    </linearGradient>
+    <linearGradient id="gold" x1="20" y1="12" x2="44" y2="52" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFD452" />
+      <stop offset="100%" stop-color="#F5B700" />
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="16" fill="url(#bg)" />
+  <rect x="2" y="2" width="60" height="60" rx="14" stroke="#F5B700" stroke-opacity="0.35" stroke-width="2" />
+  <!-- Sparkles -->
+  <circle cx="13" cy="14" r="1.8" fill="#F5B700" opacity="0.85" />
+  <circle cx="51" cy="15" r="1.5" fill="#E8F1F8" opacity="0.7" />
+  <circle cx="50" cy="49" r="1.3" fill="#F5B700" opacity="0.6" />
+  <!-- Gift box body -->
+  <rect x="16" y="30" width="32" height="22" rx="4" fill="url(#red)" />
+  <!-- Gift box lid -->
+  <rect x="13" y="23" width="38" height="9" rx="3" fill="#D92B3A" stroke="#F5B700" stroke-opacity="0.3" stroke-width="1" />
+  <!-- Vertical gold ribbon -->
+  <rect x="29" y="23" width="6" height="29" fill="url(#gold)" />
+  <!-- Horizontal gold ribbon -->
+  <rect x="16" y="39" width="32" height="4" fill="url(#gold)" opacity="0.92" />
+  <!-- Ribbon bow / festive hat accent -->
+  <path d="M32 23C26 23 20 18.5 22 14.5C23.5 11.5 29.5 14 32 20.5Z" fill="url(#gold)" />
+  <path d="M32 23C38 23 44 18.5 42 14.5C40.5 11.5 34.5 14 32 20.5Z" fill="url(#gold)" />
+  <circle cx="32" cy="22" r="3" fill="#FFF3C4" />
+</svg>

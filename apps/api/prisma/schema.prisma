@@ -43,6 +43,7 @@ model User {
   avatarUrl        String?
   locale           String   @default("ru")
   isDeleted        Boolean  @default(false)
+  tokenVersion     Int      @default(0)
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
 
@@ -63,6 +64,7 @@ model TelegramAuthToken {
   createdAt DateTime @default(now())
 
   @@index([expiresAt])
+  @@index([userId])
 }
 
 model Group {
@@ -77,6 +79,7 @@ model Group {
   status                 GroupStatus @default(OPEN)
   reminder3dSent         Boolean     @default(false)
   reminder1dSent         Boolean     @default(false)
+  drawFailureNotifiedAt  DateTime?
   organizerId            String
   organizer              User        @relation("GroupOrganizer", fields: [organizerId], references: [id])
   createdAt              DateTime    @default(now())
@@ -88,6 +91,7 @@ model Group {
 
   @@index([status, drawAt])
   @@index([status, eventDate])
+  @@index([organizerId])
 }
 
 model GroupMember {
@@ -119,6 +123,8 @@ model Exclusion {
 
   @@unique([groupId, fromMemberId, toMemberId])
   @@index([groupId])
+  @@index([fromMemberId])
+  @@index([toMemberId])
 }
 
 model Assignment {
@@ -206,6 +212,7 @@ model AnonymousMessage {
   createdAt    DateTime   @default(now())
 
   @@index([assignmentId, createdAt])
+  @@index([assignmentId, senderRole, readByOther])
 }
 
 model Notification {
@@ -220,4 +227,5 @@ model Notification {
   createdAt DateTime @default(now())
 
   @@index([userId, isRead, createdAt])
+  @@index([userId, createdAt])
 }

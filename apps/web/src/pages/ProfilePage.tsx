@@ -1,19 +1,38 @@
-import { FormEvent, useEffect, useState } from 'react';
+import { ChangeEvent, FormEvent, useEffect, useId, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import {
+  Camera,
   CheckCircle2,
   ExternalLink,
   Loader2,
   LogOut,
+  RefreshCw,
   Save,
   Send,
   Trash2,
+  X,
 } from 'lucide-react';
-import { PRESET_AVATARS } from '@mystery-claus/shared';
-import { useAuth } from '../context/AuthContext';
-import { ApiError, apiRequest } from '../lib/api';
+import { isSafeAvatarUrl, PRESET_AVATARS } from '@mystery-claus/shared/constants';
+import { AuthUser, useAuth } from '../context/AuthContext';
+import { apiRequest, apiUpload, getLocalizedErrorMessage } from '../lib/api';
+import { openTelegramLink, triggerHaptic } from '../lib/telegram';
 import { Avatar } from '../components/Avatar';
+import { ConfirmModal } from '../components/ConfirmModal';
+
+const MAX_AVATAR_BYTES = 5 * 1024 * 1024; // 5 MB
+const ALLOWED_AVATAR_TYPES = new Set([
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'image/gif',
+]);
+const LINK_POLL_TIMEOUT_MS = 5 * 60 * 1000; // 5 minutes
+
+function isUrlAvatar(val: string | null | undefined): val is string {
+  if (!val) return false;
+  return val.startsWith('http://') || val.startsWith('https://') || val.startsWith('/uploads/');
+}
 
 export function ProfilePage() {
   const { t } = useTranslation();
@@ -22,70 +41,202 @@ export function ProfilePage() {
 
   const [displayName, setDisplayName] = useState(user?.displayName || '');
   const [avatarUrl, setAvatarUrl] = useState(user?.avatarUrl || '🎅');
+  const [customUrl, setCustomUrl] = useState(() =>
+    isUrlAvatar(user?.avatarUrl) ? user.avatarUrl : '',
+  );
   const [locale, setLocaleState] = useState<'ru' | 'kk' | 'en'>(user?.locale || 'ru');
   const [saving, setSaving] = useState(false);
-  const [savedNotice, setSavedNotice] = useState(false);
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const [linkUrl, setLinkUrl] = useState<string | null>(null);
   const [linking, setLinking] = useState(false);
+  const [linkTimedOut, setLinkTimedOut] = useState(false);
 
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
+
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const noticeTimerRef = useRef<number | null>(null);
+  const wasLinkedRef = useRef<boolean>(Boolean(user?.telegramLinked));
+
+  const displayNameId = useId();
+  const customAvatarInputId = useId();
+
+  const showNotice = (message: string) => {
+    if (noticeTimerRef.current !== null) {
+      window.clearTimeout(noticeTimerRef.current);
+    }
+    setNotice(message);
+    noticeTimerRef.current = window.setTimeout(() => {
+      noticeTimerRef.current = null;
+      setNotice(null);
+    }, 3500);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (noticeTimerRef.current !== null) {
+        window.clearTimeout(noticeTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (user) {
       setDisplayName(user.displayName);
       setAvatarUrl(user.avatarUrl || '🎅');
+      setCustomUrl(isUrlAvatar(user.avatarUrl) ? user.avatarUrl : '');
       setLocaleState(user.locale);
+
+      if (user.telegramLinked && !wasLinkedRef.current) {
+        triggerHaptic('success');
+        setLinkUrl(null);
+        setLinkTimedOut(false);
+      }
+      wasLinkedRef.current = user.telegramLinked;
     }
   }, [user]);
 
-  // Poll /api/me while waiting for Telegram link confirmation
+  // Poll /api/me while waiting for Telegram link confirmation (with 5-min timeout & visibilitychange refresh)
   useEffect(() => {
-    if (!linkUrl || user?.telegramLinked) return;
-    const timer = window.setInterval(() => {
+    if (!linkUrl || user?.telegramLinked || linkTimedOut) return;
+
+    const intervalId = window.setInterval(() => {
       void refreshUser();
     }, 2500);
-    return () => window.clearInterval(timer);
-  }, [linkUrl, user?.telegramLinked, refreshUser]);
+
+    const timeoutId = window.setTimeout(() => {
+      window.clearInterval(intervalId);
+      setLinkTimedOut(true);
+    }, LINK_POLL_TIMEOUT_MS);
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        void refreshUser();
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
+    return () => {
+      window.clearInterval(intervalId);
+      window.clearTimeout(timeoutId);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [linkUrl, user?.telegramLinked, linkTimedOut, refreshUser]);
 
   if (!user) return null;
 
   const handleSave = async (e: FormEvent) => {
     e.preventDefault();
     setError(null);
-    setSavedNotice(false);
+    setNotice(null);
+
+    const trimmedName = displayName.trim();
+    if (trimmedName.length < 2) {
+      triggerHaptic('error');
+      setError(t('errors.VALIDATION_ERROR'));
+      return;
+    }
+
+    const trimmedCustom = customUrl.trim();
+    const finalAvatar = trimmedCustom || avatarUrl.trim() || '🎅';
+
+    if (trimmedCustom && !isSafeAvatarUrl(trimmedCustom)) {
+      triggerHaptic('error');
+      setError(t('errors.VALIDATION_ERROR'));
+      return;
+    }
+
     setSaving(true);
     try {
       await updateProfile({
-        displayName,
-        avatarUrl: avatarUrl.trim() || '🎅',
+        displayName: trimmedName,
+        avatarUrl: finalAvatar,
         locale,
       });
-      setSavedNotice(true);
-      window.setTimeout(() => setSavedNotice(false), 3000);
+      triggerHaptic('success');
+      showNotice(t('profile.saved'));
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : t('profile.updateFailed'));
+      triggerHaptic('error');
+      setError(getLocalizedErrorMessage(err, t, 'profile.updateFailed'));
     } finally {
       setSaving(false);
     }
   };
 
+  const handleAvatarFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    setError(null);
+    setNotice(null);
+
+    if (!ALLOWED_AVATAR_TYPES.has(file.type)) {
+      triggerHaptic('error');
+      setError(t('errors.INVALID_FILE_TYPE'));
+      e.target.value = '';
+      return;
+    }
+
+    if (file.size > MAX_AVATAR_BYTES) {
+      triggerHaptic('error');
+      setError(t('errors.FILE_TOO_LARGE'));
+      e.target.value = '';
+      return;
+    }
+
+    setUploadingAvatar(true);
+    try {
+      const formData = new FormData();
+      formData.append('avatar', file);
+      const res = await apiUpload<{ user?: AuthUser; avatarUrl?: string }>(
+        '/api/me/avatar',
+        formData,
+      );
+      const uploadedUrl = res?.user?.avatarUrl || res?.avatarUrl;
+      if (uploadedUrl) {
+        setAvatarUrl(uploadedUrl);
+        if (isUrlAvatar(uploadedUrl)) {
+          setCustomUrl(uploadedUrl);
+        }
+      }
+      await refreshUser();
+      triggerHaptic('success');
+      showNotice(t('profile.avatarUploaded'));
+    } catch (err) {
+      triggerHaptic('error');
+      setError(getLocalizedErrorMessage(err, t, 'profile.updateFailed'));
+    } finally {
+      setUploadingAvatar(false);
+      e.target.value = '';
+    }
+  };
+
   const handleConnectTelegram = async () => {
     setError(null);
+    setLinkTimedOut(false);
     setLinking(true);
     try {
       const res = await apiRequest<{ botUrl: string }>('/api/auth/telegram/link', {
         method: 'POST',
       });
       setLinkUrl(res.botUrl);
-      window.open(res.botUrl, '_blank', 'noopener,noreferrer');
+      triggerHaptic('light');
+      openTelegramLink(res.botUrl);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : t('profile.telegramLinkFailed'));
+      triggerHaptic('error');
+      setError(getLocalizedErrorMessage(err, t, 'profile.telegramLinkFailed'));
     } finally {
       setLinking(false);
     }
+  };
+
+  const handleCancelLink = () => {
+    setLinkUrl(null);
+    setLinkTimedOut(false);
   };
 
   const handleLogout = async () => {
@@ -97,50 +248,93 @@ export function ProfilePage() {
     setDeleting(true);
     try {
       await deleteAccount();
+      triggerHaptic('success');
       navigate('/auth', { replace: true });
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : t('profile.deleteFailed'));
+      triggerHaptic('error');
+      setError(getLocalizedErrorMessage(err, t, 'profile.deleteFailed'));
       setDeleting(false);
       setConfirmDeleteOpen(false);
     }
   };
 
+  const previewAvatar = isUrlAvatar(customUrl.trim()) ? customUrl.trim() : avatarUrl;
+
   return (
     <div className="mx-auto max-w-2xl space-y-6">
       <div className="glass-card rounded-3xl p-6 sm:p-8">
-        <div className="flex items-center gap-4">
-          <Avatar avatarUrl={avatarUrl} name={displayName} size="xl" />
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-4">
+            <Avatar avatarUrl={previewAvatar} name={displayName} size="xl" />
+            <div>
+              <h1 className="text-2xl font-extrabold text-white">{t('profile.title')}</h1>
+              <p className="text-sm text-slate-400">
+                {user.email || (user.telegramUsername ? `@${user.telegramUsername}` : 'Telegram')}
+              </p>
+            </div>
+          </div>
+
           <div>
-            <h1 className="text-2xl font-extrabold text-white">{t('profile.title')}</h1>
-            <p className="text-sm text-slate-400">
-              {user.email || (user.telegramUsername ? `@${user.telegramUsername}` : 'Telegram')}
-            </p>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/jpeg,image/png,image/webp,image/gif"
+              onChange={(e) => void handleAvatarFileChange(e)}
+              className="hidden"
+              aria-label={t('profile.uploadAvatar')}
+            />
+            <button
+              type="button"
+              disabled={uploadingAvatar}
+              onClick={() => fileInputRef.current?.click()}
+              className="inline-flex items-center gap-2 rounded-xl border border-festive-gold/35 bg-festive-gold/10 px-3.5 py-2 text-xs font-semibold text-festive-gold transition hover:bg-festive-gold/20 disabled:opacity-60"
+            >
+              {uploadingAvatar ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Camera className="h-4 w-4" />
+              )}
+              <span>
+                {uploadingAvatar ? t('profile.uploadingAvatar') : t('profile.uploadAvatar')}
+              </span>
+            </button>
           </div>
         </div>
 
         {error && (
-          <div className="mt-4 rounded-xl border border-festive-red/40 bg-festive-red/15 px-4 py-2.5 text-xs text-rose-200">
+          <div
+            role="alert"
+            className="mt-4 rounded-xl border border-festive-red/40 bg-festive-red/15 px-4 py-2.5 text-xs text-rose-200"
+          >
             {error}
           </div>
         )}
 
-        {savedNotice && (
-          <div className="mt-4 flex items-center gap-2 rounded-xl border border-emerald-400/35 bg-emerald-500/15 px-4 py-2.5 text-xs text-emerald-200">
-            <CheckCircle2 className="h-4 w-4" />
-            <span>{t('profile.saved')}</span>
+        {notice && (
+          <div
+            role="status"
+            className="mt-4 flex items-center gap-2 rounded-xl border border-emerald-400/35 bg-emerald-500/15 px-4 py-2.5 text-xs text-emerald-200"
+          >
+            <CheckCircle2 className="h-4 w-4 shrink-0" />
+            <span>{notice}</span>
           </div>
         )}
 
         <form onSubmit={handleSave} className="mt-6 space-y-5">
           <div>
-            <label className="mb-1.5 block text-xs font-medium text-slate-300">
+            <label
+              htmlFor={displayNameId}
+              className="mb-1.5 block text-xs font-medium text-slate-300"
+            >
               {t('profile.displayName')}
             </label>
             <input
+              id={displayNameId}
               type="text"
               required
               minLength={2}
               maxLength={60}
+              autoComplete="name"
               value={displayName}
               onChange={(e) => setDisplayName(e.target.value)}
               className="w-full rounded-xl border border-white/15 bg-winter-950/70 px-3.5 py-2.5 text-sm text-white focus:border-festive-gold focus:outline-none"
@@ -148,49 +342,83 @@ export function ProfilePage() {
           </div>
 
           <div>
-            <label className="mb-2 block text-xs font-medium text-slate-300">
+            <span className="mb-2 block text-xs font-medium text-slate-300">
               {t('profile.avatar')}
-            </label>
-            <div className="grid grid-cols-6 gap-2 sm:grid-cols-12">
+            </span>
+            <div
+              role="group"
+              aria-label={t('profile.avatar')}
+              className="grid grid-cols-6 gap-2 sm:grid-cols-12"
+            >
               {PRESET_AVATARS.map((emoji) => (
                 <button
                   key={emoji}
                   type="button"
-                  onClick={() => setAvatarUrl(emoji)}
+                  aria-label={`${t('profile.avatar')}: ${emoji}`}
+                  aria-pressed={!customUrl.trim() && avatarUrl === emoji}
+                  onClick={() => {
+                    setAvatarUrl(emoji);
+                    setCustomUrl('');
+                    triggerHaptic('selection');
+                  }}
                   className={`flex h-10 items-center justify-center rounded-xl border text-xl transition ${
-                    avatarUrl === emoji
+                    !customUrl.trim() && avatarUrl === emoji
                       ? 'border-festive-gold bg-festive-gold/20 scale-105'
                       : 'border-white/10 bg-winter-950/50 hover:border-white/25'
                   }`}
                 >
-                  {emoji}
+                  <span aria-hidden="true">{emoji}</span>
                 </button>
               ))}
             </div>
 
+            <label
+              htmlFor={customAvatarInputId}
+              className="mt-3 mb-1 block text-[11px] font-medium text-slate-400"
+            >
+              {t('profile.customAvatarUrl')}
+            </label>
             <input
-              type="url"
-              value={avatarUrl.startsWith('http') ? avatarUrl : ''}
-              onChange={(e) => setAvatarUrl(e.target.value || '🎅')}
-              placeholder={t('profile.customAvatarUrl')}
-              className="mt-2.5 w-full rounded-xl border border-white/15 bg-winter-950/70 px-3.5 py-2 text-xs text-white placeholder:text-slate-500 focus:border-festive-gold focus:outline-none"
+              id={customAvatarInputId}
+              type="text"
+              inputMode="url"
+              value={customUrl}
+              onChange={(e) => {
+                const nextVal = e.target.value;
+                setCustomUrl(nextVal);
+                if (isUrlAvatar(nextVal.trim())) {
+                  setAvatarUrl(nextVal.trim());
+                }
+              }}
+              placeholder={t('profile.customAvatarPlaceholder')}
+              className="w-full rounded-xl border border-white/15 bg-winter-950/70 px-3.5 py-2 text-xs text-white placeholder:text-slate-500 focus:border-festive-gold focus:outline-none"
             />
           </div>
 
           <div>
-            <label className="mb-1.5 block text-xs font-medium text-slate-300">
+            <span className="mb-1.5 block text-xs font-medium text-slate-300">
               {t('profile.language')}
-            </label>
-            <div className="grid grid-cols-3 gap-2">
-              {([
-                { code: 'ru', label: 'Русский' },
-                { code: 'kk', label: 'Қазақша' },
-                { code: 'en', label: 'English' },
-              ] as const).map((item) => (
+            </span>
+            <div
+              role="group"
+              aria-label={t('profile.language')}
+              className="grid grid-cols-3 gap-2"
+            >
+              {(
+                [
+                  { code: 'ru', label: 'Русский' },
+                  { code: 'kk', label: 'Қазақша' },
+                  { code: 'en', label: 'English' },
+                ] as const
+              ).map((item) => (
                 <button
                   key={item.code}
                   type="button"
-                  onClick={() => setLocaleState(item.code)}
+                  aria-pressed={locale === item.code}
+                  onClick={() => {
+                    setLocaleState(item.code);
+                    triggerHaptic('selection');
+                  }}
                   className={`rounded-xl border py-2 text-xs font-semibold transition ${
                     locale === item.code
                       ? 'border-festive-gold bg-festive-gold/20 text-festive-gold'
@@ -239,7 +467,7 @@ export function ProfilePage() {
               <button
                 type="button"
                 disabled={linking}
-                onClick={handleConnectTelegram}
+                onClick={() => void handleConnectTelegram()}
                 className="mt-3 inline-flex items-center gap-2 rounded-xl bg-sky-500 px-4 py-2 text-xs font-semibold text-white transition hover:bg-sky-400 disabled:opacity-60"
               >
                 {linking ? (
@@ -249,21 +477,55 @@ export function ProfilePage() {
                 )}
                 <span>{t('profile.connectTelegram')}</span>
               </button>
+            ) : linkTimedOut ? (
+              <div className="mt-3 space-y-2.5 rounded-xl border border-amber-400/30 bg-amber-500/10 p-3">
+                <p className="text-xs text-amber-200">{t('profile.linkTimeout')}</p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={linking}
+                    onClick={() => void handleConnectTelegram()}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-sky-500 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-sky-400 disabled:opacity-60"
+                  >
+                    <RefreshCw className={`h-3.5 w-3.5 ${linking ? 'animate-spin' : ''}`} />
+                    <span>{t('profile.retryLink')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleCancelLink}
+                    className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-winter-800/80 px-3 py-1.5 text-xs font-semibold text-slate-300 transition hover:text-white"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                    <span>{t('auth.cancelPolling')}</span>
+                  </button>
+                </div>
+              </div>
             ) : (
-              <div className="mt-3 flex flex-wrap items-center gap-3 text-xs text-sky-300">
-                <span className="inline-flex items-center gap-1.5">
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  {t('profile.linkingWaiting')}
-                </span>
-                <a
-                  href={linkUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 font-semibold text-festive-gold underline"
-                >
-                  <span>Telegram</span>
-                  <ExternalLink className="h-3 w-3" />
-                </a>
+              <div className="mt-3 space-y-2.5 rounded-xl border border-sky-400/25 bg-winter-950/60 p-3">
+                <div className="flex flex-wrap items-center gap-3 text-xs text-sky-300">
+                  <span className="inline-flex items-center gap-1.5">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    {t('profile.linkingWaiting')}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => openTelegramLink(linkUrl)}
+                    className="inline-flex items-center gap-1 font-semibold text-festive-gold underline transition hover:brightness-110"
+                  >
+                    <span>Telegram</span>
+                    <ExternalLink className="h-3 w-3" />
+                  </button>
+                </div>
+                <div>
+                  <button
+                    type="button"
+                    onClick={handleCancelLink}
+                    className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-winter-800/80 px-3 py-1.5 text-[11px] font-semibold text-slate-300 transition hover:text-white"
+                  >
+                    <X className="h-3 w-3" />
+                    <span>{t('auth.cancelPolling')}</span>
+                  </button>
+                </div>
               </div>
             )}
           </div>
@@ -274,7 +536,7 @@ export function ProfilePage() {
       <div className="glass-card rounded-3xl p-6 space-y-4">
         <button
           type="button"
-          onClick={handleLogout}
+          onClick={() => void handleLogout()}
           className="flex w-full items-center justify-center gap-2 rounded-xl border border-white/15 bg-winter-800/80 px-4 py-2.5 text-sm font-semibold text-slate-200 transition hover:bg-winter-700"
         >
           <LogOut className="h-4 w-4" />
@@ -296,35 +558,17 @@ export function ProfilePage() {
       </div>
 
       {/* Confirm Delete Modal */}
-      {confirmDeleteOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
-          <div className="glass-card w-full max-w-sm rounded-3xl p-6">
-            <h3 className="text-lg font-bold text-white">{t('profile.deleteConfirmTitle')}</h3>
-            <p className="mt-2 text-xs leading-relaxed text-slate-300">
-              {t('profile.deleteConfirmBody')}
-            </p>
-            <div className="mt-5 flex justify-end gap-2">
-              <button
-                type="button"
-                disabled={deleting}
-                onClick={() => setConfirmDeleteOpen(false)}
-                className="rounded-xl border border-white/15 px-4 py-2 text-xs font-semibold text-slate-200 hover:bg-white/5"
-              >
-                {t('profile.cancel')}
-              </button>
-              <button
-                type="button"
-                disabled={deleting}
-                onClick={handleDeleteAccount}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-festive-red px-4 py-2 text-xs font-bold text-white hover:bg-rose-600 disabled:opacity-60"
-              >
-                {deleting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                <span>{t('profile.confirmDelete')}</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <ConfirmModal
+        open={confirmDeleteOpen}
+        variant="danger"
+        title={t('profile.deleteConfirmTitle')}
+        description={t('profile.deleteConfirmBody')}
+        confirmLabel={t('profile.confirmDelete')}
+        cancelLabel={t('profile.cancel')}
+        loading={deleting}
+        onConfirm={handleDeleteAccount}
+        onCancel={() => setConfirmDeleteOpen(false)}
+      />
     </div>
   );
 }

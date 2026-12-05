@@ -9,15 +9,27 @@ import { AppError } from '../../lib/errors.js';
 import { requireAuth } from './auth.middleware.js';
 import {
   clearSessionCookie,
+  DUMMY_BCRYPT_HASH,
   serializeUser,
+  SESSION_COOKIE_NAME,
   setSessionCookie,
   signSessionToken,
+  verifySessionToken,
   verifyTelegramWebAppInitData,
 } from './auth.utils.js';
 
 const TelegramWebAppSchema = z.object({
   initData: z.string().min(10),
 });
+
+function isPrismaUniqueViolation(err: unknown): boolean {
+  return (
+    typeof err === 'object' &&
+    err !== null &&
+    'code' in err &&
+    (err as { code?: unknown }).code === 'P2002'
+  );
+}
 
 export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
   // Email + Password Registration
@@ -33,17 +45,25 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
     }
 
     const passwordHash = await bcrypt.hash(body.password, 10);
-    const user = await prisma.user.create({
-      data: {
-        email: normalizedEmail,
-        passwordHash,
-        displayName: body.displayName,
-        avatarUrl: body.avatarUrl ?? '🎅',
-        locale: body.locale ?? 'ru',
-      },
-    });
+    let user;
+    try {
+      user = await prisma.user.create({
+        data: {
+          email: normalizedEmail,
+          passwordHash,
+          displayName: body.displayName,
+          avatarUrl: body.avatarUrl ?? '🎅',
+          locale: body.locale ?? 'ru',
+        },
+      });
+    } catch (err) {
+      if (isPrismaUniqueViolation(err)) {
+        throw new AppError(409, 'EMAIL_EXISTS', 'An account with this email already exists');
+      }
+      throw err;
+    }
 
-    const token = signSessionToken(user.id);
+    const token = signSessionToken(user.id, user.tokenVersion);
     setSessionCookie(reply, token);
 
     return reply.status(201).send({
@@ -61,16 +81,17 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
       where: { email: normalizedEmail },
     });
 
-    if (!user || user.isDeleted || !user.passwordHash) {
+    // Always run bcrypt.compare against a valid hash to keep timing constant
+    const hashToVerify = user && !user.isDeleted && user.passwordHash
+      ? user.passwordHash
+      : DUMMY_BCRYPT_HASH;
+    const valid = await bcrypt.compare(body.password, hashToVerify);
+
+    if (!user || user.isDeleted || !user.passwordHash || !valid) {
       throw new AppError(401, 'INVALID_CREDENTIALS', 'Invalid email or password');
     }
 
-    const valid = await bcrypt.compare(body.password, user.passwordHash);
-    if (!valid) {
-      throw new AppError(401, 'INVALID_CREDENTIALS', 'Invalid email or password');
-    }
-
-    const token = signSessionToken(user.id);
+    const token = signSessionToken(user.id, user.tokenVersion);
     setSessionCookie(reply, token);
 
     return {
@@ -79,8 +100,28 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
     };
   });
 
-  // Logout
-  app.post('/api/auth/logout', async (_request, reply) => {
+  // Logout (revokes active JWTs by incrementing user.tokenVersion)
+  app.post('/api/auth/logout', async (request, reply) => {
+    const authHeader = request.headers.authorization;
+    const bearerToken =
+      authHeader && authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : undefined;
+    const cookieToken = request.cookies?.[SESSION_COOKIE_NAME];
+    const token = bearerToken || cookieToken;
+
+    if (token) {
+      try {
+        const payload = verifySessionToken(token);
+        await prisma.user
+          .updateMany({
+            where: { id: payload.sub, isDeleted: false },
+            data: { tokenVersion: { increment: 1 } },
+          })
+          .catch(() => {});
+      } catch {
+        // Ignore invalid/expired tokens during logout
+      }
+    }
+
     clearSessionCookie(reply);
     return reply.status(204).send();
   });
@@ -110,29 +151,38 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
 
     let user = await prisma.user.findUnique({ where: { telegramId } });
     if (!user) {
-      user = await prisma.user.create({
-        data: {
-          telegramId,
-          telegramUsername: tgUser.username ?? null,
-          telegramChatId: telegramId,
-          displayName,
-          avatarUrl: tgUser.photo_url ?? '🎅',
-          locale,
-        },
-      });
+      try {
+        user = await prisma.user.create({
+          data: {
+            telegramId,
+            telegramUsername: tgUser.username ?? null,
+            displayName,
+            avatarUrl: tgUser.photo_url ?? '🎅',
+            locale,
+          },
+        });
+      } catch (err) {
+        if (!isPrismaUniqueViolation(err)) {
+          throw err;
+        }
+        user = await prisma.user.findUnique({ where: { telegramId } });
+        if (!user) {
+          throw err;
+        }
+      }
     } else {
       user = await prisma.user.update({
         where: { id: user.id },
         data: {
           telegramUsername: tgUser.username ?? user.telegramUsername,
-          telegramChatId: user.telegramChatId ?? telegramId,
+          ...(user.telegramChatId ? { telegramChatId: user.telegramChatId } : {}),
           avatarUrl: user.avatarUrl ?? tgUser.photo_url ?? '🎅',
           isDeleted: false,
         },
       });
     }
 
-    const token = signSessionToken(user.id);
+    const token = signSessionToken(user.id, user.tokenVersion);
     setSessionCookie(reply, token);
 
     return {
@@ -188,14 +238,19 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
       }
 
       if (record.user.isDeleted) {
-        await prisma.telegramAuthToken.delete({ where: { id: record.id } }).catch(() => {});
+        await prisma.telegramAuthToken.deleteMany({ where: { id: record.id } }).catch(() => {});
         return { status: 'EXPIRED' as const };
       }
 
-      // Consume token on successful poll so it cannot be replayed
-      await prisma.telegramAuthToken.delete({ where: { id: record.id } }).catch(() => {});
+      // Consume confirmed token atomically so concurrent polls cannot replay it
+      const deleted = await prisma.telegramAuthToken.deleteMany({
+        where: { id: record.id, confirmed: true },
+      });
+      if (deleted.count !== 1) {
+        return { status: 'EXPIRED' as const };
+      }
 
-      const sessionToken = signSessionToken(record.user.id);
+      const sessionToken = signSessionToken(record.user.id, record.user.tokenVersion);
       setSessionCookie(reply, sessionToken);
 
       return {

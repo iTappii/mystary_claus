@@ -1,20 +1,32 @@
 import { prisma } from '../../lib/prisma.js';
 import { AppError } from '../../lib/errors.js';
+import { tBackend } from '../../lib/i18n.js';
 import { computeSecretSantaDraw } from './draw.algorithm.js';
 import { notifyUser } from '../notifications/notifications.service.js';
 
+export interface ExecuteGroupDrawOptions {
+  actorUserId?: string;
+  isScheduled?: boolean;
+  avoidMutualPairs?: boolean;
+}
+
 export async function executeGroupDraw(
   groupId: string,
-  options: { actorUserId?: string; isScheduled?: boolean } = {},
+  options: ExecuteGroupDrawOptions = {},
 ) {
+  const avoidMutualPairs = options.avoidMutualPairs ?? true;
+
   const result = await prisma.$transaction(async (tx) => {
+    // Lock the Group row first so draw cannot race with join/leave/removeMember/updateGroup/exclusions
+    await tx.$queryRaw`SELECT id FROM "Group" WHERE id = ${groupId} FOR UPDATE`;
+
     const group = await tx.group.findUnique({
       where: { id: groupId },
       include: {
         members: {
           include: {
             user: {
-              select: { id: true, displayName: true },
+              select: { id: true, displayName: true, locale: true },
             },
           },
         },
@@ -41,7 +53,7 @@ export async function executeGroupDraw(
         fromMemberId: e.fromMemberId,
         toMemberId: e.toMemberId,
       })),
-      { avoidMutualPairs: true },
+      { avoidMutualPairs },
     );
 
     if (!drawResult.ok) {
@@ -66,24 +78,32 @@ export async function executeGroupDraw(
 
     await tx.group.update({
       where: { id: group.id },
-      data: { status: 'DRAWN' },
+      data: {
+        status: 'DRAWN',
+        drawFailureNotifiedAt: null,
+      },
     });
 
     return {
       groupId: group.id,
       groupTitle: group.title,
-      participantUserIds: group.members.map((m) => m.userId),
+      participants: group.members.map((m) => ({
+        userId: m.userId,
+        locale: m.user.locale,
+      })),
       isSingleCycle: drawResult.isSingleCycle,
     };
   });
 
-  // Notify every participant asynchronously (never leaks who got whom!)
-  await Promise.allSettled(
-    result.participantUserIds.map((userId) =>
-      notifyUser(userId, {
+  // Notify every participant non-blocking after transaction commits (never leaks who got whom!)
+  void Promise.allSettled(
+    result.participants.map((participant) =>
+      notifyUser(participant.userId, {
         type: 'DRAW_COMPLETED',
-        title: `Жеребьёвка в «${result.groupTitle}» прошла!`,
-        body: 'Зайди в Mystery Claus, чтобы узнать своего получателя и посмотреть его вишлист.',
+        title: tBackend(participant.locale, 'notif.drawCompleted.title', {
+          groupTitle: result.groupTitle,
+        }),
+        body: tBackend(participant.locale, 'notif.drawCompleted.body'),
         linkUrl: `/groups/${result.groupId}`,
       }),
     ),

@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { computeSecretSantaDraw, type DrawExclusion } from '../modules/draw/draw.algorithm.js';
+import {
+  computeSecretSantaDraw,
+  findMatchingBipartite,
+  type DrawExclusion,
+} from '../modules/draw/draw.algorithm.js';
 
 function assertValidDraw(
   members: string[],
@@ -128,7 +132,135 @@ describe('computeSecretSantaDraw', () => {
     }
   });
 
-  it('passes 300 randomized stress runs with random exclusions', () => {
+  it('succeeds with avoidMutualPairs: false when only 2-cycles are possible', () => {
+    const members = ['a', 'b', 'c', 'd'];
+    const exclusions: DrawExclusion[] = [
+      { fromMemberId: 'a', toMemberId: 'c' },
+      { fromMemberId: 'a', toMemberId: 'd' },
+      { fromMemberId: 'b', toMemberId: 'c' },
+      { fromMemberId: 'b', toMemberId: 'd' },
+      { fromMemberId: 'c', toMemberId: 'a' },
+      { fromMemberId: 'c', toMemberId: 'b' },
+      { fromMemberId: 'd', toMemberId: 'a' },
+      { fromMemberId: 'd', toMemberId: 'b' },
+    ];
+
+    const relaxedRes = computeSecretSantaDraw(members, exclusions, { avoidMutualPairs: false });
+    expect(relaxedRes.ok).toBe(true);
+    if (relaxedRes.ok) {
+      expect(relaxedRes.isSingleCycle).toBe(false);
+      assertValidDraw(members, exclusions, relaxedRes.pairs, false);
+      const map = new Map(relaxedRes.pairs.map((p) => [p.giverMemberId, p.receiverMemberId]));
+      expect(map.get('a')).toBe('b');
+      expect(map.get('b')).toBe('a');
+      expect(map.get('c')).toBe('d');
+      expect(map.get('d')).toBe('c');
+    }
+  });
+
+  it('handles duplicate participant IDs and invalid / edge-case inputs safely', () => {
+    // Empty input
+    const emptyRes = computeSecretSantaDraw([], []);
+    expect(emptyRes.ok).toBe(false);
+    if (!emptyRes.ok) expect(emptyRes.code).toBe('NOT_ENOUGH_MEMBERS');
+
+    // Duplicates collapsing to fewer than 3 unique participants
+    const dupTooFew = computeSecretSantaDraw(['a', 'a', 'b', 'b', 'a'], []);
+    expect(dupTooFew.ok).toBe(false);
+    if (!dupTooFew.ok) expect(dupTooFew.code).toBe('NOT_ENOUGH_MEMBERS');
+
+    // Duplicates with >= 3 unique participants deduplicate cleanly
+    const dupValid = computeSecretSantaDraw(['a', 'b', 'c', 'a', 'c'], [
+      { fromMemberId: 'a', toMemberId: 'a' }, // self-exclusion ignored
+      { fromMemberId: 'ghost', toMemberId: 'a' }, // unknown member ignored
+    ]);
+    expect(dupValid.ok).toBe(true);
+    if (dupValid.ok) {
+      assertValidDraw(['a', 'b', 'c'], [], dupValid.pairs, true);
+    }
+
+    // Member with zero possible incoming givers
+    const blockedIncoming = computeSecretSantaDraw(
+      ['a', 'b', 'c'],
+      [
+        { fromMemberId: 'a', toMemberId: 'c' },
+        { fromMemberId: 'b', toMemberId: 'c' },
+      ],
+    );
+    expect(blockedIncoming.ok).toBe(false);
+    if (!blockedIncoming.ok) {
+      expect(blockedIncoming.code).toBe('IMPOSSIBLE_EXCLUSIONS');
+      expect(blockedIncoming.blockedMemberId).toBe('c');
+    }
+  });
+
+  it('solves large graphs (72 participants) with dense exclusions via bipartite matching & draw fast (<1s)', () => {
+    // 12 disjoint clusters of 6 (72 participants) with intra-cluster couple exclusions:
+    // ~94% of all directed edges are forbidden, no single Hamiltonian cycle exists.
+    const clusters: string[][] = Array.from({ length: 12 }, (_, c) =>
+      Array.from({ length: 6 }, (_, i) => `c${c}_m${i}`),
+    );
+    const members = clusters.flat();
+    const exclusions: DrawExclusion[] = [];
+
+    for (let ci = 0; ci < clusters.length; ci++) {
+      const cluster = clusters[ci];
+      // Forbid all cross-cluster edges
+      for (let cj = 0; cj < clusters.length; cj++) {
+        if (ci === cj) continue;
+        for (const from of cluster) {
+          for (const to of clusters[cj]) {
+            exclusions.push({ fromMemberId: from, toMemberId: to });
+          }
+        }
+      }
+      // Also forbid 3 mutual couples inside each cluster
+      for (let pairIdx = 0; pairIdx < 6; pairIdx += 2) {
+        exclusions.push({ fromMemberId: cluster[pairIdx], toMemberId: cluster[pairIdx + 1] });
+        exclusions.push({ fromMemberId: cluster[pairIdx + 1], toMemberId: cluster[pairIdx] });
+      }
+    }
+
+    // Build adjacency map for direct findMatchingBipartite test
+    const forbidden = new Set(exclusions.map((e) => `${e.fromMemberId}->${e.toMemberId}`));
+    const allowed = new Map<string, string[]>();
+    for (const giver of members) {
+      allowed.set(
+        giver,
+        members.filter((receiver) => receiver !== giver && !forbidden.has(`${giver}->${receiver}`)),
+      );
+    }
+
+    const startBipartite = performance.now();
+    const bipartitePairs = findMatchingBipartite(members, allowed);
+    const bipartiteElapsedMs = performance.now() - startBipartite;
+
+    expect(bipartitePairs).not.toBeNull();
+    expect(bipartiteElapsedMs).toBeLessThan(1000);
+    if (bipartitePairs) {
+      assertValidDraw(members, exclusions, bipartitePairs, false);
+    }
+
+    // Verify findMatchingBipartite returns null when extraForbidden breaks Hall's condition
+    const extraForbidden = new Set<string>(
+      (allowed.get('c0_m0') ?? []).map((target) => `c0_m0->${target}`),
+    );
+    expect(findMatchingBipartite(members, allowed, undefined, extraForbidden)).toBeNull();
+
+    // Full computeSecretSantaDraw on the 72-participant dense-exclusion graph
+    const startDraw = performance.now();
+    const drawRes = computeSecretSantaDraw(members, exclusions, { avoidMutualPairs: true });
+    const drawElapsedMs = performance.now() - startDraw;
+
+    expect(drawRes.ok).toBe(true);
+    expect(drawElapsedMs).toBeLessThan(1000);
+    if (drawRes.ok) {
+      expect(drawRes.isSingleCycle).toBe(false);
+      assertValidDraw(members, exclusions, drawRes.pairs, true);
+    }
+  });
+
+  it('passes 1000 randomized stress runs with exclusions (SSOT invariant)', () => {
     const members = ['u1', 'u2', 'u3', 'u4', 'u5', 'u6', 'u7', 'u8'];
     const exclusions: DrawExclusion[] = [
       { fromMemberId: 'u1', toMemberId: 'u2' },
@@ -138,7 +270,7 @@ describe('computeSecretSantaDraw', () => {
       { fromMemberId: 'u6', toMemberId: 'u5' },
     ];
 
-    for (let i = 0; i < 300; i++) {
+    for (let i = 0; i < 1000; i++) {
       const res = computeSecretSantaDraw(members, exclusions);
       expect(res.ok).toBe(true);
       if (res.ok) {

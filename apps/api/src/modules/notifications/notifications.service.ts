@@ -4,12 +4,40 @@ import { prisma } from '../../lib/prisma.js';
 import { env } from '../../config/env.js';
 import { emitToUser } from '../../lib/socket.js';
 import { getBot } from '../../bot/index.js';
+import { type BackendLocale, normalizeLocale, tBackend } from '../../lib/i18n.js';
 
 export interface NotifyPayload {
   type: string;
   title: string;
   body: string;
   linkUrl?: string;
+}
+
+export type LocalizedNotifyPayloadBuilder = (locale: BackendLocale) => NotifyPayload;
+
+export interface NotificationLogger {
+  warn(context: Record<string, unknown>, message: string): void;
+}
+
+const defaultLogger: NotificationLogger = {
+  warn(context, message) {
+    if (env.NODE_ENV === 'test') return;
+    process.stderr.write(
+      `${JSON.stringify({
+        level: 'warn',
+        service: 'NotificationService',
+        message,
+        ...context,
+        timestamp: new Date().toISOString(),
+      })}\n`,
+    );
+  },
+};
+
+let activeLogger: NotificationLogger = defaultLogger;
+
+export function setNotificationLogger(logger: NotificationLogger): void {
+  activeLogger = logger;
 }
 
 let mailTransporter: nodemailer.Transporter | null = null;
@@ -23,6 +51,9 @@ function getMailTransporter(): nodemailer.Transporter | null {
       host: env.SMTP_HOST,
       port: env.SMTP_PORT,
       secure: env.SMTP_PORT === 465,
+      connectionTimeout: 10_000,
+      greetingTimeout: 10_000,
+      socketTimeout: 10_000,
       auth: {
         user: env.SMTP_USER,
         pass: env.SMTP_PASS,
@@ -32,15 +63,31 @@ function getMailTransporter(): nodemailer.Transporter | null {
   return mailTransporter;
 }
 
+export function closeMailer(): void {
+  if (mailTransporter) {
+    mailTransporter.close();
+    mailTransporter = null;
+  }
+}
+
 /**
  * 3-channel Notification Dispatcher:
  *  1) Always creates DB Notification + real-time Socket.IO event (bell + toast)
  *  2) Primary push: Telegram bot message if user has telegramChatId linked
  *  3) Email fallback: SMTP email if Telegram is not linked and email + SMTP are configured
+ *
+ * Accepts either a plain NotifyPayload or a locale-aware builder `(locale) => NotifyPayload`.
  */
-export async function notifyUser(userId: string, payload: NotifyPayload): Promise<void> {
+export async function notifyUser(
+  userId: string,
+  payloadOrBuilder: NotifyPayload | LocalizedNotifyPayloadBuilder,
+): Promise<void> {
   const user = await prisma.user.findUnique({ where: { id: userId } });
   if (!user || user.isDeleted) return;
+
+  const locale = normalizeLocale(user.locale);
+  const payload =
+    typeof payloadOrBuilder === 'function' ? payloadOrBuilder(locale) : payloadOrBuilder;
 
   const notification = await prisma.notification.create({
     data: {
@@ -70,11 +117,12 @@ export async function notifyUser(userId: string, payload: NotifyPayload): Promis
   const bot = getBot();
   if (bot && user.telegramChatId) {
     try {
+      const buttonLabel = tBackend(locale, 'app.openButton');
       const keyboard = new InlineKeyboard();
       if (fullUrl.startsWith('https://')) {
-        keyboard.webApp('🎁 Открыть Mystery Claus', fullUrl);
+        keyboard.webApp(buttonLabel, fullUrl);
       } else {
-        keyboard.url('🎁 Открыть Mystery Claus', fullUrl);
+        keyboard.url(buttonLabel, fullUrl);
       }
 
       await bot.api.sendMessage(
@@ -87,7 +135,15 @@ export async function notifyUser(userId: string, payload: NotifyPayload): Promis
       );
       return;
     } catch (err) {
-      console.warn(`[NotificationService] Failed to send Telegram message to ${userId}:`, err);
+      activeLogger.warn(
+        {
+          userId,
+          channel: 'telegram',
+          type: payload.type,
+          error: err instanceof Error ? err.message : String(err),
+        },
+        'Failed to send Telegram notification',
+      );
     }
   }
 
@@ -95,6 +151,7 @@ export async function notifyUser(userId: string, payload: NotifyPayload): Promis
   const transporter = getMailTransporter();
   if (transporter && user.email) {
     try {
+      const ctaLabel = tBackend(locale, 'email.openButton');
       await transporter.sendMail({
         from: env.SMTP_FROM,
         to: user.email,
@@ -103,21 +160,31 @@ export async function notifyUser(userId: string, payload: NotifyPayload): Promis
           <div style="font-family:Inter,Arial,sans-serif;background:#0B1622;color:#E8F1F8;padding:24px;border-radius:16px;">
             <h2 style="color:#F5C451;margin:0 0 12px;">🎅 ${escapeHtml(payload.title)}</h2>
             <p style="line-height:1.5;margin:0 0 20px;">${escapeHtml(payload.body)}</p>
-            <a href="${fullUrl}" style="display:inline-block;background:#E63946;color:#fff;text-decoration:none;padding:12px 20px;border-radius:10px;font-weight:700;">
-              Открыть Mystery Claus
+            <a href="${escapeHtml(fullUrl)}" style="display:inline-block;background:#E63946;color:#fff;text-decoration:none;padding:12px 20px;border-radius:10px;font-weight:700;">
+              ${escapeHtml(ctaLabel)}
             </a>
           </div>
         `,
       });
     } catch (err) {
-      console.warn(`[NotificationService] Failed to send email to ${user.email}:`, err);
+      activeLogger.warn(
+        {
+          userId,
+          channel: 'email',
+          type: payload.type,
+          error: err instanceof Error ? err.message : String(err),
+        },
+        'Failed to send email notification',
+      );
     }
   }
 }
 
-function escapeHtml(value: string): string {
+export function escapeHtml(value: string): string {
   return value
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }

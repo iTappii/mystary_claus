@@ -1,3 +1,5 @@
+import crypto from 'node:crypto';
+
 export interface DrawExclusion {
   fromMemberId: string;
   toMemberId: string;
@@ -31,13 +33,32 @@ export interface DrawOptions {
   rng?: () => number;
 }
 
-function shuffle<T>(items: T[], rng: () => number): T[] {
+function shuffle<T>(items: T[], rng?: () => number): T[] {
   const arr = [...items];
   for (let i = arr.length - 1; i > 0; i--) {
-    const j = Math.floor(rng() * (i + 1));
+    const j = rng ? Math.floor(rng() * (i + 1)) : crypto.randomInt(0, i + 1);
     [arr[i], arr[j]] = [arr[j], arr[i]];
   }
   return arr;
+}
+
+function checkIsSingleCycle(pairs: DrawPair[]): boolean {
+  if (pairs.length === 0) return false;
+  const map = new Map<string, string>();
+  for (const p of pairs) {
+    map.set(p.giverMemberId, p.receiverMemberId);
+  }
+  const start = pairs[0].giverMemberId;
+  let curr: string | undefined = start;
+  let count = 0;
+  while (curr !== undefined && count < pairs.length) {
+    curr = map.get(curr);
+    count++;
+    if (curr === start) {
+      return count === pairs.length;
+    }
+  }
+  return false;
 }
 
 /**
@@ -46,6 +67,9 @@ function shuffle<T>(items: T[], rng: () => number): T[] {
  *  - Bijection: every member gives to exactly 1 and receives from exactly 1
  *  - No self-gifting: f(u) !== u
  *  - All organizer exclusions respected
+ *  - Cryptographically secure shuffling via crypto.randomInt (unless custom rng provided)
+ *  - Polynomial-time Hopcroft-Karp bipartite matching fallback so valid solutions
+ *    are never missed if MRV backtracking hits its step cap
  *  - When avoidMutualPairs is true (default), prefers a single closed cycle ("по кругу")
  *    and otherwise guarantees no 2-cycles (f(f(u)) !== u).
  */
@@ -55,7 +79,7 @@ export function computeSecretSantaDraw(
   options: DrawOptions = {},
 ): DrawResult {
   const avoidMutualPairs = options.avoidMutualPairs ?? true;
-  const rng = options.rng ?? Math.random;
+  const rng = options.rng;
 
   const memberIds = Array.from(new Set(rawMemberIds));
   const n = memberIds.length;
@@ -75,6 +99,7 @@ export function computeSecretSantaDraw(
 
   // Build allowed directed adjacency sets
   const allowed = new Map<string, string[]>();
+  const allowedSet = new Map<string, Set<string>>();
   const inDegree = new Map<string, number>(memberIds.map((id) => [id, 0]));
 
   for (const giver of memberIds) {
@@ -86,6 +111,7 @@ export function computeSecretSantaDraw(
       inDegree.set(receiver, (inDegree.get(receiver) ?? 0) + 1);
     }
     allowed.set(giver, targets);
+    allowedSet.set(giver, new Set(targets));
   }
 
   // Fast necessary-condition check
@@ -94,7 +120,8 @@ export function computeSecretSantaDraw(
       return {
         ok: false,
         code: 'IMPOSSIBLE_EXCLUSIONS',
-        message: 'Жеребьёвка невозможна: у одного из участников не осталось допустимых получателей из-за исключений',
+        message:
+          'Жеребьёвка невозможна: у одного из участников не осталось допустимых получателей из-за исключений',
         blockedMemberId: id,
       };
     }
@@ -102,51 +129,83 @@ export function computeSecretSantaDraw(
       return {
         ok: false,
         code: 'IMPOSSIBLE_EXCLUSIONS',
-        message: 'Жеребьёвка невозможна: одному из участников никто не может подарить подарок из-за исключений',
+        message:
+          'Жеребьёвка невозможна: одному из участников никто не может подарить подарок из-за исключений',
         blockedMemberId: id,
       };
     }
   }
 
   // Stage 1: Try to find a randomized Hamiltonian cycle (one closed circle)
-  const cyclePairs = findHamiltonianCycle(memberIds, allowed, rng);
+  const cyclePairs = findHamiltonianCycle(memberIds, allowed, allowedSet, rng);
   if (cyclePairs) {
     verifyPairsOrThrow(memberIds, forbidden, cyclePairs, true);
     return { ok: true, pairs: cyclePairs, isSingleCycle: true };
   }
 
-  // Stage 2: Fallback to randomized MRV backtracking without 2-cycles
+  // Stage 2: When avoiding mutual pairs (default)
   if (avoidMutualPairs) {
     const noMutualPairs = findMatchingMRV(memberIds, allowed, true, rng);
     if (noMutualPairs) {
       verifyPairsOrThrow(memberIds, forbidden, noMutualPairs, true);
-      return { ok: true, pairs: noMutualPairs, isSingleCycle: false };
+      return {
+        ok: true,
+        pairs: noMutualPairs,
+        isSingleCycle: checkIsSingleCycle(noMutualPairs),
+      };
     }
 
-    // Check whether a matching exists if 2-cycles were allowed (for clearer error message)
-    const withMutualPairs = findMatchingMRV(memberIds, allowed, false, rng);
-    if (withMutualPairs) {
+    // Stage 3: Polynomial-time Hopcroft-Karp bipartite matching fallback.
+    // Exact check for whether ANY bijection exists, plus 2-cycle elimination so large/dense
+    // graphs that hit MRV's step cap still find a valid non-mutual draw.
+    const firstBipartite = findMatchingBipartite(memberIds, allowed, rng);
+    if (!firstBipartite) {
       return {
         ok: false,
-        code: 'ONLY_MUTUAL_PAIRS_POSSIBLE',
+        code: 'IMPOSSIBLE_EXCLUSIONS',
         message:
-          'С текущими исключениями невозможно провести жеребьёвку без взаимных пар (когда двое дарят друг другу). Уберите часть исключений или добавьте участников.',
+          'Жеребьёвка невозможна с текущими исключениями. Пожалуйста, ослабьте ограничения.',
       };
+    }
+
+    let candidate: DrawPair[] | null = firstBipartite;
+    for (let attempt = 0; attempt < 5; attempt++) {
+      if (attempt > 0) {
+        candidate = findMatchingBipartite(memberIds, allowed, rng);
+      }
+      if (!candidate) break;
+
+      const resolved = eliminateMutualPairs(candidate, memberIds, allowed, allowedSet, rng);
+      if (resolved) {
+        verifyPairsOrThrow(memberIds, forbidden, resolved, true);
+        return {
+          ok: true,
+          pairs: resolved,
+          isSingleCycle: checkIsSingleCycle(resolved),
+        };
+      }
     }
 
     return {
       ok: false,
-      code: 'IMPOSSIBLE_EXCLUSIONS',
+      code: 'ONLY_MUTUAL_PAIRS_POSSIBLE',
       message:
-        'Жеребьёвка невозможна с текущими исключениями. Пожалуйста, ослабьте ограничения.',
+        'С текущими исключениями невозможно провести жеребьёвку без взаимных пар (когда двое дарят друг другу). Уберите часть исключений или добавьте участников.',
     };
   }
 
   // When mutual pairs are explicitly permitted
-  const anyMatching = findMatchingMRV(memberIds, allowed, false, rng);
+  const anyMatching =
+    findMatchingMRV(memberIds, allowed, false, rng) ??
+    findMatchingBipartite(memberIds, allowed, rng);
+
   if (anyMatching) {
     verifyPairsOrThrow(memberIds, forbidden, anyMatching, false);
-    return { ok: true, pairs: anyMatching, isSingleCycle: false };
+    return {
+      ok: true,
+      pairs: anyMatching,
+      isSingleCycle: checkIsSingleCycle(anyMatching),
+    };
   }
 
   return {
@@ -160,17 +219,12 @@ export function computeSecretSantaDraw(
 function findHamiltonianCycle(
   memberIds: string[],
   allowed: Map<string, string[]>,
-  rng: () => number,
+  allowedSet: Map<string, Set<string>>,
+  rng?: () => number,
 ): DrawPair[] | null {
   const n = memberIds.length;
-  // Pick a random start node (or lowest-degree node with tie-breaking)
   const shuffledNodes = shuffle(memberIds, rng);
   const start = shuffledNodes[0];
-
-  const allowedSet = new Map<string, Set<string>>();
-  for (const [k, list] of allowed.entries()) {
-    allowedSet.set(k, new Set(list));
-  }
 
   const visited = new Set<string>([start]);
   const path: string[] = [start];
@@ -225,7 +279,7 @@ function findMatchingMRV(
   memberIds: string[],
   allowed: Map<string, string[]>,
   forbidMutualPairs: boolean,
-  rng: () => number,
+  rng?: () => number,
 ): DrawPair[] | null {
   const n = memberIds.length;
   const assigned = new Map<string, string>(); // giver -> receiver
@@ -280,6 +334,230 @@ function findMatchingMRV(
     giverMemberId: giver,
     receiverMemberId: assigned.get(giver)!,
   }));
+}
+
+/**
+ * Polynomial-time Hopcroft-Karp bipartite perfect matching (O(E * sqrt(V))).
+ * Left side: givers [0..n-1], Right side: receivers [0..n-1].
+ * Randomized adjacency ordering preserves unbiased draws.
+ */
+export function findMatchingBipartite(
+  memberIds: string[],
+  allowed: Map<string, string[]>,
+  rng?: () => number,
+  extraForbidden?: Set<string>,
+): DrawPair[] | null {
+  const n = memberIds.length;
+  const indexOf = new Map<string, number>();
+  for (let i = 0; i < n; i++) {
+    indexOf.set(memberIds[i], i);
+  }
+
+  const adj: number[][] = Array.from({ length: n }, () => []);
+  for (let u = 0; u < n; u++) {
+    const giver = memberIds[u];
+    const neighbors = shuffle(allowed.get(giver) ?? [], rng);
+    for (const receiver of neighbors) {
+      if (extraForbidden?.has(`${giver}->${receiver}`)) continue;
+      const v = indexOf.get(receiver);
+      if (v !== undefined) {
+        adj[u].push(v);
+      }
+    }
+    if (adj[u].length === 0) return null;
+  }
+
+  const INF = 0x3fffffff;
+  const pairU = new Int32Array(n).fill(-1);
+  const pairV = new Int32Array(n).fill(-1);
+  const dist = new Int32Array(n);
+  const queue = new Int32Array(n);
+  let distNil = INF;
+
+  function bfs(): boolean {
+    let head = 0;
+    let tail = 0;
+    distNil = INF;
+
+    for (let u = 0; u < n; u++) {
+      if (pairU[u] === -1) {
+        dist[u] = 0;
+        queue[tail++] = u;
+      } else {
+        dist[u] = INF;
+      }
+    }
+
+    while (head < tail) {
+      const u = queue[head++];
+      if (dist[u] >= distNil) continue;
+      const neighbors = adj[u];
+      for (let i = 0; i < neighbors.length; i++) {
+        const v = neighbors[i];
+        const nextU = pairV[v];
+        if (nextU === -1) {
+          distNil = dist[u] + 1;
+        } else if (dist[nextU] === INF) {
+          dist[nextU] = dist[u] + 1;
+          queue[tail++] = nextU;
+        }
+      }
+    }
+
+    return distNil !== INF;
+  }
+
+  function dfs(u: number): boolean {
+    const neighbors = adj[u];
+    for (let i = 0; i < neighbors.length; i++) {
+      const v = neighbors[i];
+      const nextU = pairV[v];
+      if (nextU === -1) {
+        if (distNil === dist[u] + 1) {
+          pairV[v] = u;
+          pairU[u] = v;
+          return true;
+        }
+      } else if (dist[nextU] === dist[u] + 1 && dfs(nextU)) {
+        pairV[v] = u;
+        pairU[u] = v;
+        return true;
+      }
+    }
+    dist[u] = INF;
+    return false;
+  }
+
+  let matched = 0;
+  const leftOrder = shuffle(
+    Array.from({ length: n }, (_, i) => i),
+    rng,
+  );
+
+  while (bfs()) {
+    for (const u of leftOrder) {
+      if (pairU[u] === -1 && dfs(u)) {
+        matched++;
+      }
+    }
+  }
+
+  if (matched !== n) return null;
+
+  return memberIds.map((giver, u) => ({
+    giverMemberId: giver,
+    receiverMemberId: memberIds[pairU[u]],
+  }));
+}
+
+/**
+ * Eliminates 2-cycles (u <-> v) from a valid perfect matching using:
+ *  1) O(N) 2-opt cycle merges (strictly decreases 2-cycle count, never creates new 2-cycles)
+ *  2) Targeted edge-forbidding Hopcroft-Karp re-matching when a 2-cycle cannot be merged directly.
+ */
+function eliminateMutualPairs(
+  initialPairs: DrawPair[],
+  memberIds: string[],
+  allowed: Map<string, string[]>,
+  allowedSet: Map<string, Set<string>>,
+  rng?: () => number,
+): DrawPair[] | null {
+  let next = new Map<string, string>();
+  for (const p of initialPairs) {
+    next.set(p.giverMemberId, p.receiverMemberId);
+  }
+
+  const extraForbidden = new Set<string>();
+  const maxReMatches = Math.min(memberIds.length, 16);
+
+  for (let round = 0; round <= maxReMatches; round++) {
+    // Phase 1: Greedily break all 2-cycles via 2-opt cycle merges
+    let progress = true;
+    while (progress) {
+      progress = false;
+      const mutuals = findMutualPairs(next);
+      if (mutuals.length === 0) {
+        return memberIds.map((giver) => ({
+          giverMemberId: giver,
+          receiverMemberId: next.get(giver)!,
+        }));
+      }
+
+      const shuffledMembers = shuffle(memberIds, rng);
+      for (const [u, v] of mutuals) {
+        if (next.get(u) !== v || next.get(v) !== u) continue;
+
+        let merged = false;
+        for (const x of shuffledMembers) {
+          if (x === u || x === v) continue;
+          const y = next.get(x)!;
+          if (allowedSet.get(u)?.has(y) && allowedSet.get(x)?.has(v)) {
+            next.set(u, y);
+            next.set(x, v);
+            merged = true;
+            progress = true;
+            break;
+          }
+          if (allowedSet.get(v)?.has(y) && allowedSet.get(x)?.has(u)) {
+            next.set(v, y);
+            next.set(x, u);
+            merged = true;
+            progress = true;
+            break;
+          }
+        }
+        if (merged) break;
+      }
+    }
+
+    const remaining = findMutualPairs(next);
+    if (remaining.length === 0) {
+      return memberIds.map((giver) => ({
+        giverMemberId: giver,
+        receiverMemberId: next.get(giver)!,
+      }));
+    }
+
+    if (round === maxReMatches) break;
+
+    // Phase 2: Try forbidding one direction of a stubborn 2-cycle and re-matching
+    const [u, v] = remaining[0];
+    const flip = rng ? rng() < 0.5 : crypto.randomInt(0, 2) === 0;
+    const tryEdges = flip ? [`${v}->${u}`, `${u}->${v}`] : [`${u}->${v}`, `${v}->${u}`];
+
+    let rematched: DrawPair[] | null = null;
+    for (const edge of tryEdges) {
+      extraForbidden.add(edge);
+      rematched = findMatchingBipartite(memberIds, allowed, rng, extraForbidden);
+      if (rematched) break;
+      extraForbidden.delete(edge);
+    }
+
+    if (!rematched) {
+      return null;
+    }
+
+    next = new Map<string, string>();
+    for (const p of rematched) {
+      next.set(p.giverMemberId, p.receiverMemberId);
+    }
+  }
+
+  return null;
+}
+
+function findMutualPairs(next: Map<string, string>): Array<[string, string]> {
+  const seen = new Set<string>();
+  const result: Array<[string, string]> = [];
+  for (const [u, v] of next.entries()) {
+    if (seen.has(u)) continue;
+    if (next.get(v) === u) {
+      seen.add(u);
+      seen.add(v);
+      result.push([u, v]);
+    }
+  }
+  return result;
 }
 
 function verifyPairsOrThrow(

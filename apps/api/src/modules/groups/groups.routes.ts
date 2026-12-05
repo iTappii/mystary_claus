@@ -1,9 +1,11 @@
 import crypto from 'node:crypto';
+import { Prisma } from '@prisma/client';
 import type { FastifyInstance } from 'fastify';
 import {
   CreateExclusionSchema,
   CreateGroupSchema,
   JoinGroupSchema,
+  TriggerDrawSchema,
   UpdateGroupSchema,
 } from '@mystery-claus/shared';
 import { prisma } from '../../lib/prisma.js';
@@ -14,12 +16,21 @@ import { executeGroupDraw } from '../draw/draw.service.js';
 const INVITE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
 function generateInviteCode(): string {
-  const bytes = crypto.randomBytes(5);
   let code = 'MC-';
   for (let i = 0; i < 5; i++) {
-    code += INVITE_ALPHABET[bytes[i] % INVITE_ALPHABET.length];
+    code += INVITE_ALPHABET[crypto.randomInt(0, INVITE_ALPHABET.length)];
   }
   return code;
+}
+
+function isPrismaUniqueViolation(err: unknown): boolean {
+  return (
+    (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') ||
+    (typeof err === 'object' &&
+      err !== null &&
+      'code' in err &&
+      (err as { code?: unknown }).code === 'P2002')
+  );
 }
 
 export interface SafeGroupMemberDto {
@@ -162,94 +173,151 @@ export async function registerGroupRoutes(app: FastifyInstance): Promise<void> {
     const body = CreateGroupSchema.parse(request.body);
     const userId = request.currentUser!.id;
 
-    let inviteCode = generateInviteCode();
-    for (let attempt = 0; attempt < 5; attempt++) {
-      const exists = await prisma.group.findUnique({ where: { inviteCode } });
-      if (!exists) break;
-      inviteCode = generateInviteCode();
+    const drawAtDate = new Date(body.drawAt);
+    const fiveMinutesAgo = new Date(Date.now() - 5 * 60 * 1000);
+    if (drawAtDate < fiveMinutesAgo) {
+      throw new AppError(
+        400,
+        'INVALID_DATES',
+        'Draw date cannot be more than 5 minutes in the past',
+      );
     }
 
-    const group = await prisma.group.create({
-      data: {
-        title: body.title,
-        inviteCode,
-        budgetAmount: body.budgetAmount,
-        currency: body.currency,
-        drawAt: new Date(body.drawAt),
-        eventDate: new Date(body.eventDate),
-        allowAnonymousDelivery: body.allowAnonymousDelivery,
-        organizerId: userId,
-        members: {
-          create: {
-            userId,
-            wishlist: { create: {} },
+    const eventDate = new Date(body.eventDate);
+
+    let createdGroup = null;
+    for (let attempt = 0; attempt < 6; attempt++) {
+      const inviteCode = generateInviteCode();
+      try {
+        createdGroup = await prisma.group.create({
+          data: {
+            title: body.title,
+            inviteCode,
+            budgetAmount: body.budgetAmount,
+            currency: body.currency,
+            drawAt: drawAtDate,
+            eventDate,
+            allowAnonymousDelivery: body.allowAnonymousDelivery,
+            organizerId: userId,
+            members: {
+              create: {
+                userId,
+                wishlist: { create: {} },
+              },
+            },
           },
-        },
-      },
-      include: {
-        members: {
           include: {
-            user: { select: { displayName: true, avatarUrl: true } },
-            wishlist: { include: { items: { select: { id: true } } } },
-            givenAssignment: { select: { giftBought: true } },
-            receivedAssignment: { select: { giftReceived: true } },
+            members: {
+              include: {
+                user: { select: { displayName: true, avatarUrl: true } },
+                wishlist: { include: { items: { select: { id: true } } } },
+                givenAssignment: { select: { giftBought: true } },
+                receivedAssignment: { select: { giftReceived: true } },
+              },
+            },
           },
-        },
-      },
-    });
+        });
+        break;
+      } catch (err) {
+        if (isPrismaUniqueViolation(err) && attempt < 5) {
+          continue;
+        }
+        throw err;
+      }
+    }
+
+    if (!createdGroup) {
+      throw new AppError(
+        500,
+        'INVITE_CODE_GENERATION_FAILED',
+        'Failed to generate unique invite code',
+      );
+    }
 
     return reply.status(201).send({
-      group: serializeGroupForMember(group, userId),
+      group: serializeGroupForMember(createdGroup, userId),
     });
   });
 
-  // Join group by invite code (blocked after drawAt or once status !== OPEN)
+  // Join group by invite code (locked with FOR UPDATE to prevent races with draw)
   app.post('/api/groups/join', { preHandler: [requireAuth] }, async (request) => {
     const { inviteCode } = JoinGroupSchema.parse(request.body);
     const normalizedCode = inviteCode.trim().toUpperCase();
     const userId = request.currentUser!.id;
 
-    const group = await prisma.group.findUnique({
-      where: { inviteCode: normalizedCode },
-    });
+    try {
+      return await prisma.$transaction(async (tx) => {
+        const locked = await tx.$queryRaw<Array<{ id: string }>>`
+          SELECT id FROM "Group" WHERE "inviteCode" = ${normalizedCode} FOR UPDATE
+        `;
 
-    if (!group) {
-      throw new AppError(404, 'GROUP_NOT_FOUND', 'Группа с таким кодом не найдена');
+        if (locked.length === 0) {
+          throw new AppError(404, 'GROUP_NOT_FOUND', 'Группа с таким кодом не найдена');
+        }
+
+        const group = await tx.group.findUnique({
+          where: { id: locked[0].id },
+        });
+
+        if (!group) {
+          throw new AppError(404, 'GROUP_NOT_FOUND', 'Группа с таким кодом не найдена');
+        }
+
+        const existingMember = await tx.groupMember.findUnique({
+          where: { groupId_userId: { groupId: group.id, userId } },
+        });
+
+        if (existingMember) {
+          return { groupId: group.id, alreadyMember: true };
+        }
+
+        if (group.status !== 'OPEN') {
+          throw new AppError(
+            400,
+            'GROUP_CLOSED',
+            'Жеребьёвка в этой группе уже прошла — вступление закрыто',
+          );
+        }
+
+        if (new Date() > group.drawAt) {
+          throw new AppError(
+            400,
+            'JOIN_DEADLINE_PASSED',
+            'Срок присоединения к группе истёк',
+          );
+        }
+
+        await tx.groupMember.create({
+          data: {
+            groupId: group.id,
+            userId,
+            wishlist: { create: {} },
+          },
+        });
+
+        // Reset auto-draw failure flag so scheduler can retry/notify if a future auto-draw runs
+        if (group.drawFailureNotifiedAt !== null) {
+          await tx.group.update({
+            where: { id: group.id },
+            data: { drawFailureNotifiedAt: null },
+          });
+        }
+
+        return { groupId: group.id, alreadyMember: false };
+      });
+    } catch (err) {
+      if (isPrismaUniqueViolation(err)) {
+        const group = await prisma.group.findUnique({
+          where: { inviteCode: normalizedCode },
+          select: { id: true },
+        });
+        if (group) {
+          return { groupId: group.id, alreadyMember: true };
+        }
+        throw new AppError(409, 'ALREADY_MEMBER', 'Already a member of this group');
+      }
+      throw err;
     }
-
-    const existingMember = await prisma.groupMember.findUnique({
-      where: { groupId_userId: { groupId: group.id, userId } },
-    });
-
-    if (existingMember) {
-      return { groupId: group.id, alreadyMember: true };
-    }
-
-    if (group.status !== 'OPEN') {
-      throw new AppError(
-        400,
-        'GROUP_CLOSED',
-        'Жеребьёвка в этой группе уже прошла — вступление закрыто',
-      );
-    }
-
-    if (new Date() > group.drawAt) {
-      throw new AppError(
-        400,
-        'JOIN_DEADLINE_PASSED',
-        'Срок присоединения к группе истёк',
-      );
-    }
-
-    await prisma.groupMember.create({
-      data: {
-        groupId: group.id,
-        userId,
-        wishlist: { create: {} },
-      },
-    });
-
-    return { groupId: group.id, alreadyMember: false };
   });
 
   // Group details (strict anonymity — never leaks pairs!)
@@ -288,7 +356,7 @@ export async function registerGroupRoutes(app: FastifyInstance): Promise<void> {
     },
   );
 
-  // Update group settings (organizer only, before draw)
+  // Update group settings (organizer only, before draw; locked with FOR UPDATE)
   app.patch<{ Params: { id: string } }>(
     '/api/groups/:id',
     { preHandler: [requireAuth] },
@@ -297,53 +365,135 @@ export async function registerGroupRoutes(app: FastifyInstance): Promise<void> {
       const userId = request.currentUser!.id;
       const groupId = request.params.id;
 
-      const group = await prisma.group.findUnique({ where: { id: groupId } });
-      if (!group) {
-        throw new AppError(404, 'GROUP_NOT_FOUND', 'Group not found');
-      }
-      if (group.organizerId !== userId) {
-        throw new AppError(403, 'FORBIDDEN', 'Only the organizer can update group settings');
-      }
-      if (group.status !== 'OPEN') {
-        throw new AppError(400, 'GROUP_CLOSED', 'Group settings cannot be modified after the draw');
-      }
+      const updated = await prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM "Group" WHERE id = ${groupId} FOR UPDATE`;
 
-      const nextDrawAt = body.drawAt ? new Date(body.drawAt) : group.drawAt;
-      const nextEventDate = body.eventDate ? new Date(body.eventDate) : group.eventDate;
-      if (nextEventDate < nextDrawAt) {
-        throw new AppError(400, 'INVALID_DATES', 'Event date must be on or after draw date');
-      }
+        const group = await tx.group.findUnique({ where: { id: groupId } });
+        if (!group) {
+          throw new AppError(404, 'GROUP_NOT_FOUND', 'Group not found');
+        }
+        if (group.organizerId !== userId) {
+          throw new AppError(403, 'FORBIDDEN', 'Only the organizer can update group settings');
+        }
+        if (group.status !== 'OPEN') {
+          throw new AppError(
+            400,
+            'GROUP_CLOSED',
+            'Group settings cannot be modified after the draw',
+          );
+        }
 
-      const updated = await prisma.group.update({
-        where: { id: groupId },
-        data: {
-          ...(body.title !== undefined ? { title: body.title } : {}),
-          ...(body.budgetAmount !== undefined ? { budgetAmount: body.budgetAmount } : {}),
-          ...(body.currency !== undefined ? { currency: body.currency } : {}),
-          ...(body.drawAt !== undefined ? { drawAt: nextDrawAt } : {}),
-          ...(body.eventDate !== undefined ? { eventDate: nextEventDate } : {}),
-          ...(body.allowAnonymousDelivery !== undefined
-            ? { allowAnonymousDelivery: body.allowAnonymousDelivery }
-            : {}),
-        },
-        include: {
-          members: {
-            orderBy: { joinedAt: 'asc' },
-            include: {
-              user: { select: { displayName: true, avatarUrl: true } },
-              wishlist: { include: { items: { select: { id: true } } } },
-              givenAssignment: { select: { giftBought: true } },
-              receivedAssignment: { select: { giftReceived: true } },
+        const nextDrawAt = body.drawAt ? new Date(body.drawAt) : group.drawAt;
+        const nextEventDate = body.eventDate ? new Date(body.eventDate) : group.eventDate;
+        if (nextEventDate < nextDrawAt) {
+          throw new AppError(400, 'INVALID_DATES', 'Event date must be on or after draw date');
+        }
+
+        const drawAtChanged =
+          body.drawAt !== undefined && nextDrawAt.getTime() !== group.drawAt.getTime();
+        const budgetOrCurrencyChanged =
+          (body.budgetAmount !== undefined && body.budgetAmount !== group.budgetAmount) ||
+          (body.currency !== undefined && body.currency !== group.currency);
+
+        const nextGroup = await tx.group.update({
+          where: { id: groupId },
+          data: {
+            ...(body.title !== undefined ? { title: body.title } : {}),
+            ...(body.budgetAmount !== undefined ? { budgetAmount: body.budgetAmount } : {}),
+            ...(body.currency !== undefined ? { currency: body.currency } : {}),
+            ...(body.drawAt !== undefined ? { drawAt: nextDrawAt } : {}),
+            ...(drawAtChanged ? { drawFailureNotifiedAt: null } : {}),
+            ...(body.eventDate !== undefined ? { eventDate: nextEventDate } : {}),
+            ...(body.allowAnonymousDelivery !== undefined
+              ? { allowAnonymousDelivery: body.allowAnonymousDelivery }
+              : {}),
+          },
+          include: {
+            members: {
+              orderBy: { joinedAt: 'asc' },
+              include: {
+                user: { select: { displayName: true, avatarUrl: true } },
+                wishlist: { include: { items: { select: { id: true } } } },
+                givenAssignment: { select: { giftBought: true } },
+                receivedAssignment: { select: { giftReceived: true } },
+              },
             },
           },
-        },
+        });
+
+        if (budgetOrCurrencyChanged) {
+          const newBudget = nextGroup.budgetAmount;
+          const newCurrency = nextGroup.currency;
+          const groupWishlistFilter = { wishlist: { member: { groupId } } };
+
+          await tx.wishlistItem.updateMany({
+            where: {
+              ...groupWishlistFilter,
+              OR: [{ price: null }, { currency: { not: newCurrency } }],
+            },
+            data: { fitsBudget: null },
+          });
+
+          await tx.wishlistItem.updateMany({
+            where: {
+              ...groupWishlistFilter,
+              currency: newCurrency,
+              price: { lte: newBudget },
+            },
+            data: { fitsBudget: true },
+          });
+
+          await tx.wishlistItem.updateMany({
+            where: {
+              ...groupWishlistFilter,
+              currency: newCurrency,
+              price: { gt: newBudget },
+            },
+            data: { fitsBudget: false },
+          });
+        }
+
+        return nextGroup;
       });
 
       return { group: serializeGroupForMember(updated, userId) };
     },
   );
 
-  // Leave group (non-organizer member only, before draw)
+  // Delete group (organizer only, strictly while status === OPEN)
+  app.delete<{ Params: { id: string } }>(
+    '/api/groups/:id',
+    { preHandler: [requireAuth] },
+    async (request, reply) => {
+      const userId = request.currentUser!.id;
+      const groupId = request.params.id;
+
+      await prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM "Group" WHERE id = ${groupId} FOR UPDATE`;
+
+        const group = await tx.group.findUnique({ where: { id: groupId } });
+        if (!group) {
+          throw new AppError(404, 'GROUP_NOT_FOUND', 'Group not found');
+        }
+        if (group.organizerId !== userId) {
+          throw new AppError(403, 'FORBIDDEN', 'Only the organizer can delete this group');
+        }
+        if (group.status !== 'OPEN') {
+          throw new AppError(
+            400,
+            'GROUP_CLOSED',
+            'Cannot delete a group after the draw has completed',
+          );
+        }
+
+        await tx.group.delete({ where: { id: groupId } });
+      });
+
+      return reply.status(204).send();
+    },
+  );
+
+  // Leave group (non-organizer member only, before draw; locked with FOR UPDATE)
   app.post<{ Params: { id: string } }>(
     '/api/groups/:id/leave',
     { preHandler: [requireAuth] },
@@ -351,30 +501,39 @@ export async function registerGroupRoutes(app: FastifyInstance): Promise<void> {
       const userId = request.currentUser!.id;
       const groupId = request.params.id;
 
-      const group = await prisma.group.findUnique({ where: { id: groupId } });
-      if (!group) {
-        throw new AppError(404, 'GROUP_NOT_FOUND', 'Group not found');
-      }
+      await prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM "Group" WHERE id = ${groupId} FOR UPDATE`;
 
-      const member = await prisma.groupMember.findUnique({
-        where: { groupId_userId: { groupId, userId } },
+        const group = await tx.group.findUnique({ where: { id: groupId } });
+        if (!group) {
+          throw new AppError(404, 'GROUP_NOT_FOUND', 'Group not found');
+        }
+
+        const member = await tx.groupMember.findUnique({
+          where: { groupId_userId: { groupId, userId } },
+        });
+        if (!member) {
+          throw new AppError(403, 'FORBIDDEN', 'You are not a member of this group');
+        }
+        if (group.organizerId === userId) {
+          throw new AppError(
+            400,
+            'ORGANIZER_CANNOT_LEAVE',
+            'Organizer cannot leave their own group',
+          );
+        }
+        if (group.status !== 'OPEN') {
+          throw new AppError(400, 'GROUP_CLOSED', 'Cannot leave a group after the draw');
+        }
+
+        await tx.groupMember.delete({ where: { id: member.id } });
       });
-      if (!member) {
-        throw new AppError(403, 'FORBIDDEN', 'You are not a member of this group');
-      }
-      if (group.organizerId === userId) {
-        throw new AppError(400, 'ORGANIZER_CANNOT_LEAVE', 'Organizer cannot leave their own group');
-      }
-      if (group.status !== 'OPEN') {
-        throw new AppError(400, 'GROUP_CLOSED', 'Cannot leave a group after the draw');
-      }
 
-      await prisma.groupMember.delete({ where: { id: member.id } });
       return reply.status(204).send();
     },
   );
 
-  // Remove member (organizer only, before draw)
+  // Remove member (organizer only, before draw; locked with FOR UPDATE)
   app.delete<{ Params: { id: string; memberId: string } }>(
     '/api/groups/:id/members/:memberId',
     { preHandler: [requireAuth] },
@@ -382,24 +541,29 @@ export async function registerGroupRoutes(app: FastifyInstance): Promise<void> {
       const userId = request.currentUser!.id;
       const { id: groupId, memberId } = request.params;
 
-      const group = await prisma.group.findUnique({ where: { id: groupId } });
-      if (!group) throw new AppError(404, 'GROUP_NOT_FOUND', 'Group not found');
-      if (group.organizerId !== userId) {
-        throw new AppError(403, 'FORBIDDEN', 'Only the organizer can remove members');
-      }
-      if (group.status !== 'OPEN') {
-        throw new AppError(400, 'GROUP_CLOSED', 'Cannot remove members after the draw');
-      }
+      await prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM "Group" WHERE id = ${groupId} FOR UPDATE`;
 
-      const member = await prisma.groupMember.findUnique({ where: { id: memberId } });
-      if (!member || member.groupId !== groupId) {
-        throw new AppError(404, 'MEMBER_NOT_FOUND', 'Member not found');
-      }
-      if (member.userId === group.organizerId) {
-        throw new AppError(400, 'CANNOT_REMOVE_ORGANIZER', 'Organizer cannot remove themselves');
-      }
+        const group = await tx.group.findUnique({ where: { id: groupId } });
+        if (!group) throw new AppError(404, 'GROUP_NOT_FOUND', 'Group not found');
+        if (group.organizerId !== userId) {
+          throw new AppError(403, 'FORBIDDEN', 'Only the organizer can remove members');
+        }
+        if (group.status !== 'OPEN') {
+          throw new AppError(400, 'GROUP_CLOSED', 'Cannot remove members after the draw');
+        }
 
-      await prisma.groupMember.delete({ where: { id: memberId } });
+        const member = await tx.groupMember.findUnique({ where: { id: memberId } });
+        if (!member || member.groupId !== groupId) {
+          throw new AppError(404, 'MEMBER_NOT_FOUND', 'Member not found');
+        }
+        if (member.userId === group.organizerId) {
+          throw new AppError(400, 'CANNOT_REMOVE_ORGANIZER', 'Organizer cannot remove themselves');
+        }
+
+        await tx.groupMember.delete({ where: { id: memberId } });
+      });
+
       return reply.status(204).send();
     },
   );
@@ -446,35 +610,46 @@ export async function registerGroupRoutes(app: FastifyInstance): Promise<void> {
       const groupId = request.params.id;
       const body = CreateExclusionSchema.parse(request.body);
 
-      const group = await prisma.group.findUnique({
-        where: { id: groupId },
-        include: { members: { select: { id: true } } },
-      });
-      if (!group) throw new AppError(404, 'GROUP_NOT_FOUND', 'Group not found');
-      if (group.organizerId !== userId) {
-        throw new AppError(403, 'FORBIDDEN', 'Only the organizer can manage exclusions');
-      }
-      if (group.status !== 'OPEN') {
-        throw new AppError(400, 'GROUP_CLOSED', 'Exclusions cannot be modified after the draw');
-      }
+      await prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM "Group" WHERE id = ${groupId} FOR UPDATE`;
 
-      const memberSet = new Set(group.members.map((m) => m.id));
-      if (!memberSet.has(body.fromMemberId) || !memberSet.has(body.toMemberId)) {
-        throw new AppError(400, 'INVALID_MEMBER', 'Both members must belong to this group');
-      }
+        const group = await tx.group.findUnique({
+          where: { id: groupId },
+          include: { members: { select: { id: true } } },
+        });
+        if (!group) throw new AppError(404, 'GROUP_NOT_FOUND', 'Group not found');
+        if (group.organizerId !== userId) {
+          throw new AppError(403, 'FORBIDDEN', 'Only the organizer can manage exclusions');
+        }
+        if (group.status !== 'OPEN') {
+          throw new AppError(400, 'GROUP_CLOSED', 'Exclusions cannot be modified after the draw');
+        }
 
-      const pairsToCreate = [{ fromMemberId: body.fromMemberId, toMemberId: body.toMemberId }];
-      if (body.mutual) {
-        pairsToCreate.push({ fromMemberId: body.toMemberId, toMemberId: body.fromMemberId });
-      }
+        const memberSet = new Set(group.members.map((m) => m.id));
+        if (!memberSet.has(body.fromMemberId) || !memberSet.has(body.toMemberId)) {
+          throw new AppError(400, 'INVALID_MEMBER', 'Both members must belong to this group');
+        }
 
-      await prisma.exclusion.createMany({
-        data: pairsToCreate.map((p) => ({
-          groupId,
-          fromMemberId: p.fromMemberId,
-          toMemberId: p.toMemberId,
-        })),
-        skipDuplicates: true,
+        const pairsToCreate = [{ fromMemberId: body.fromMemberId, toMemberId: body.toMemberId }];
+        if (body.mutual) {
+          pairsToCreate.push({ fromMemberId: body.toMemberId, toMemberId: body.fromMemberId });
+        }
+
+        await tx.exclusion.createMany({
+          data: pairsToCreate.map((p) => ({
+            groupId,
+            fromMemberId: p.fromMemberId,
+            toMemberId: p.toMemberId,
+          })),
+          skipDuplicates: true,
+        });
+
+        if (group.drawFailureNotifiedAt !== null) {
+          await tx.group.update({
+            where: { id: groupId },
+            data: { drawFailureNotifiedAt: null },
+          });
+        }
       });
 
       return reply.status(201).send({ ok: true });
@@ -488,17 +663,28 @@ export async function registerGroupRoutes(app: FastifyInstance): Promise<void> {
       const userId = request.currentUser!.id;
       const { id: groupId, exclusionId } = request.params;
 
-      const group = await prisma.group.findUnique({ where: { id: groupId } });
-      if (!group) throw new AppError(404, 'GROUP_NOT_FOUND', 'Group not found');
-      if (group.organizerId !== userId) {
-        throw new AppError(403, 'FORBIDDEN', 'Only the organizer can manage exclusions');
-      }
-      if (group.status !== 'OPEN') {
-        throw new AppError(400, 'GROUP_CLOSED', 'Exclusions cannot be modified after the draw');
-      }
+      await prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM "Group" WHERE id = ${groupId} FOR UPDATE`;
 
-      await prisma.exclusion.deleteMany({
-        where: { id: exclusionId, groupId },
+        const group = await tx.group.findUnique({ where: { id: groupId } });
+        if (!group) throw new AppError(404, 'GROUP_NOT_FOUND', 'Group not found');
+        if (group.organizerId !== userId) {
+          throw new AppError(403, 'FORBIDDEN', 'Only the organizer can manage exclusions');
+        }
+        if (group.status !== 'OPEN') {
+          throw new AppError(400, 'GROUP_CLOSED', 'Exclusions cannot be modified after the draw');
+        }
+
+        await tx.exclusion.deleteMany({
+          where: { id: exclusionId, groupId },
+        });
+
+        if (group.drawFailureNotifiedAt !== null) {
+          await tx.group.update({
+            where: { id: groupId },
+            data: { drawFailureNotifiedAt: null },
+          });
+        }
       });
 
       return reply.status(204).send();
@@ -510,8 +696,10 @@ export async function registerGroupRoutes(app: FastifyInstance): Promise<void> {
     '/api/groups/:id/draw',
     { preHandler: [requireAuth] },
     async (request) => {
+      const body = TriggerDrawSchema.parse(request.body ?? undefined);
       return executeGroupDraw(request.params.id, {
         actorUserId: request.currentUser!.id,
+        avoidMutualPairs: body?.avoidMutualPairs ?? true,
       });
     },
   );
@@ -526,6 +714,9 @@ export async function registerGroupRoutes(app: FastifyInstance): Promise<void> {
 
       const myMember = await prisma.groupMember.findUnique({
         where: { groupId_userId: { groupId, userId } },
+        include: {
+          group: { select: { allowAnonymousDelivery: true } },
+        },
       });
       if (!myMember) {
         throw new AppError(403, 'FORBIDDEN', 'You are not a member of this group');
@@ -552,6 +743,7 @@ export async function registerGroupRoutes(app: FastifyInstance): Promise<void> {
       }
 
       const w = assignment.receiverMember.wishlist;
+      const allowDelivery = myMember.group.allowAnonymousDelivery;
 
       return {
         assignment: {
@@ -570,11 +762,11 @@ export async function registerGroupRoutes(app: FastifyInstance): Promise<void> {
                   antiWishlist: w.antiWishlist,
                   sizes: w.sizes,
                   notes: w.notes,
-                  needsDelivery: w.needsDelivery,
-                  deliveryCity: w.deliveryCity,
-                  deliveryProvider: w.deliveryProvider,
-                  pickupPointAddress: w.pickupPointAddress,
-                  pickupPointNote: w.pickupPointNote,
+                  needsDelivery: allowDelivery ? w.needsDelivery : false,
+                  deliveryCity: allowDelivery ? w.deliveryCity : null,
+                  deliveryProvider: allowDelivery ? w.deliveryProvider : null,
+                  pickupPointAddress: allowDelivery ? w.pickupPointAddress : null,
+                  pickupPointNote: allowDelivery ? w.pickupPointNote : null,
                   items: w.items.map((item) => ({
                     id: item.id,
                     title: item.title,

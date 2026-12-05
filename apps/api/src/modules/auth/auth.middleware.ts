@@ -2,7 +2,12 @@ import type { FastifyRequest } from 'fastify';
 import type { User } from '@prisma/client';
 import { prisma } from '../../lib/prisma.js';
 import { AppError } from '../../lib/errors.js';
-import { SESSION_COOKIE_NAME, verifySessionToken } from './auth.utils.js';
+import {
+  SESSION_COOKIE_NAME,
+  isTokenVersionValid,
+  verifySessionToken,
+  type SessionTokenPayload,
+} from './auth.utils.js';
 
 declare module 'fastify' {
   interface FastifyRequest {
@@ -21,16 +26,16 @@ export async function requireAuth(request: FastifyRequest): Promise<void> {
     throw new AppError(401, 'UNAUTHORIZED', 'Authentication required');
   }
 
-  let userId: string;
+  let payload: SessionTokenPayload;
   try {
-    userId = verifySessionToken(token).sub;
+    payload = verifySessionToken(token);
   } catch {
     throw new AppError(401, 'INVALID_TOKEN', 'Session expired or invalid');
   }
 
-  const user = await prisma.user.findUnique({ where: { id: userId } });
-  if (!user || user.isDeleted) {
-    throw new AppError(401, 'UNAUTHORIZED', 'Account not found');
+  const user = await prisma.user.findUnique({ where: { id: payload.sub } });
+  if (!user || user.isDeleted || !isTokenVersionValid(user.tokenVersion, payload)) {
+    throw new AppError(401, 'UNAUTHORIZED', 'Account not found or session revoked');
   }
 
   request.currentUser = user;

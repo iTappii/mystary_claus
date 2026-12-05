@@ -1,0 +1,19 @@
+{
+  "name": "Mystery Claus",
+  "short_name": "Mystery Claus",
+  "description": "Anonymous Secret Santa gift exchange with AI wishlist, secret chat, and pickup-point delivery.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "theme_color": "#0B1622",
+  "background_color": "#0B1622",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

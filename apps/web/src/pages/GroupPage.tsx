@@ -1,4 +1,4 @@
-import { FormEvent, useCallback, useEffect, useState } from 'react';
+import { FormEvent, useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import {
@@ -7,9 +7,13 @@ import {
   Calendar,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Copy,
   Crown,
+  ExternalLink,
   Gift,
+  Info,
   Loader2,
   LogOut,
   MapPin,
@@ -31,15 +35,24 @@ import {
   DELIVERY_PROVIDERS,
   DeliveryStatus,
   formatMoney,
-} from '@mystery-claus/shared';
-import { ApiError, apiRequest, isSafeHttpUrl } from '../lib/api';
+  localizeDeliveryProvider,
+} from '@mystery-claus/shared/constants';
+import {
+  ApiError,
+  apiRequest,
+  copyToClipboard,
+  getLocalizedErrorMessage,
+  isSafeHttpUrl,
+} from '../lib/api';
 import { getDateLocale } from '../lib/i18n';
-import { getSocket } from '../lib/socket';
+import { openExternalLink, openTelegramLink, triggerHaptic } from '../lib/telegram';
+import { useNotifications } from '../context/NotificationContext';
 import { Avatar } from '../components/Avatar';
 import { WishlistTab } from '../components/WishlistTab';
 import { AnonymousChatTab, type ChatUnreadCounts } from '../components/AnonymousChatTab';
 import { RevealTab } from '../components/RevealTab';
-import { triggerHaptic } from '../lib/telegram';
+import { ConfirmModal } from '../components/ConfirmModal';
+import { GroupSkeleton } from '../components/Skeleton';
 
 interface GroupMemberDto {
   id: string;
@@ -123,9 +136,27 @@ interface MyIncomingDto {
   deliveryNote: string | null;
 }
 
+interface AiGiftIdeaDto {
+  title: string;
+  approxPrice: string;
+  reason: string;
+  kaspiSearchUrl: string;
+  wbSearchUrl: string;
+  ozonSearchUrl?: string;
+}
+
 type GroupTab = 'members' | 'wishlist' | 'recipient' | 'chat' | 'reveal';
 
 const VALID_TABS: readonly GroupTab[] = ['members', 'wishlist', 'recipient', 'chat', 'reveal'];
+const POST_DRAW_TABS = new Set<GroupTab>(['recipient', 'chat', 'reveal']);
+const GROUP_REFRESH_NOTIFICATION_TYPES = new Set([
+  'DRAW_COMPLETED',
+  'DELIVERY_UPDATED',
+  'GIFT_BOUGHT',
+  'GIFT_RECEIVED',
+  'REVEAL_AVAILABLE',
+  'THANK_YOU_RECEIVED',
+]);
 
 function parseTabParam(raw: string | null): GroupTab | null {
   if (raw && (VALID_TABS as readonly string[]).includes(raw)) {
@@ -145,9 +176,11 @@ export function GroupPage() {
   const { t, i18n } = useTranslation();
   const dateLocale = getDateLocale(i18n.language);
   const navigate = useNavigate();
+  const { socket, lastNotification } = useNotifications();
+  const editModalTitleId = useId();
 
   const { id } = useParams<{ id: string }>();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const tabParam = parseTabParam(searchParams.get('tab'));
   const initialChannelParam =
     searchParams.get('channel') === 'santa' ? 'santa' : 'recipient';
@@ -164,10 +197,14 @@ export function GroupPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<GroupTab>(tabParam || 'members');
+  const [tabGuardNotice, setTabGuardNotice] = useState<string | null>(null);
 
   const [copiedCode, setCopiedCode] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
   const [copiedTrack, setCopiedTrack] = useState(false);
+  const [copyToast, setCopyToast] = useState<string | null>(null);
+  const copyToastTimerRef = useRef<number | null>(null);
+  const lastHandledNotifIdRef = useRef<string | null>(null);
 
   // Exclusion form state
   const [fromMemberId, setFromMemberId] = useState('');
@@ -175,9 +212,16 @@ export function GroupPage() {
   const [mutual, setMutual] = useState(true);
   const [savingExclusion, setSavingExclusion] = useState(false);
 
-  // Draw state
+  // Draw state & confirmation
+  const [drawConfirmOpen, setDrawConfirmOpen] = useState(false);
   const [drawing, setDrawing] = useState(false);
   const [drawError, setDrawError] = useState<string | null>(null);
+  const [offerMutualPairsRetry, setOfferMutualPairsRetry] = useState(false);
+  const [allowMutualPairs, setAllowMutualPairs] = useState(false);
+
+  // Remove member confirmation
+  const [memberToRemove, setMemberToRemove] = useState<GroupMemberDto | null>(null);
+  const [removingMember, setRemovingMember] = useState(false);
 
   // Edit group modal state (organizer only, OPEN status)
   const [editOpen, setEditOpen] = useState(false);
@@ -190,39 +234,81 @@ export function GroupPage() {
   const [savingEdit, setSavingEdit] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
 
+  // Delete group confirmation (organizer only, OPEN status)
+  const [deleteGroupConfirmOpen, setDeleteGroupConfirmOpen] = useState(false);
+  const [deletingGroup, setDeletingGroup] = useState(false);
+  const [deleteGroupError, setDeleteGroupError] = useState<string | null>(null);
+
   // Leave group modal state (non-organizer only, OPEN status)
   const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const [leaveError, setLeaveError] = useState<string | null>(null);
 
-  // Giver delivery form state
+  // Giver delivery form & recipient actions state
   const [deliveryStatus, setDeliveryStatus] = useState<DeliveryStatus>('SHIPPED');
   const [deliveryCarrier, setDeliveryCarrier] = useState<string>(DELIVERY_PROVIDERS[0]);
   const [trackingCode, setTrackingCode] = useState('');
   const [deliveryNote, setDeliveryNote] = useState('');
+  const [optionalDeliveryOpen, setOptionalDeliveryOpen] = useState(false);
   const [savingDelivery, setSavingDelivery] = useState(false);
   const [deliverySaved, setDeliverySaved] = useState(false);
   const [togglingBought, setTogglingBought] = useState(false);
   const [togglingReceived, setTogglingReceived] = useState(false);
+  const [recipientActionError, setRecipientActionError] = useState<string | null>(null);
+  const [incomingError, setIncomingError] = useState<string | null>(null);
+  const [brokenRecipientImages, setBrokenRecipientImages] = useState<Record<string, boolean>>({});
 
-  // AI gift ideas for giver
-  const [aiIdeas, setAiIdeas] = useState<
-    Array<{
-      title: string;
-      approxPrice: string;
-      reason: string;
-      kaspiSearchUrl: string;
-      wbSearchUrl: string;
-    }>
-  >([]);
+  // AI gift ideas for giver (dedicated error state inside recipient tab!)
+  const [aiIdeas, setAiIdeas] = useState<AiGiftIdeaDto[]>([]);
   const [loadingIdeas, setLoadingIdeas] = useState(false);
+  const [aiIdeasError, setAiIdeasError] = useState<string | null>(null);
+
+  const showCopyToast = useCallback((message: string) => {
+    if (copyToastTimerRef.current !== null) {
+      window.clearTimeout(copyToastTimerRef.current);
+    }
+    setCopyToast(message);
+    copyToastTimerRef.current = window.setTimeout(() => {
+      setCopyToast(null);
+      copyToastTimerRef.current = null;
+    }, 2200);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (copyToastTimerRef.current !== null) {
+        window.clearTimeout(copyToastTimerRef.current);
+      }
+    };
+  }, []);
+
+  const selectTab = useCallback(
+    (nextTab: GroupTab) => {
+      if (group?.status === 'OPEN' && POST_DRAW_TABS.has(nextTab)) {
+        return;
+      }
+      setTabGuardNotice(null);
+      setTab(nextTab);
+      setSearchParams({ tab: nextTab }, { replace: true });
+    },
+    [group?.status, setSearchParams],
+  );
 
   // Sync tab with URL searchParams (e.g. clicking a live notification toast while on GroupPage)
   useEffect(() => {
-    if (tabParam) {
-      setTab(tabParam);
+    if (!tabParam) return;
+    if (group && group.status === 'OPEN' && POST_DRAW_TABS.has(tabParam)) {
+      setTab('members');
+      setTabGuardNotice(
+        t('group.recipientTabUnavailable', {
+          defaultValue: 'Эта вкладка станет доступна после проведения жеребьёвки.',
+        }),
+      );
+      setSearchParams({ tab: 'members' }, { replace: true });
+      return;
     }
-  }, [tabParam]);
+    setTab(tabParam);
+  }, [tabParam, group, setSearchParams, t]);
 
   const loadChatUnread = useCallback(async (groupId: string) => {
     try {
@@ -250,6 +336,7 @@ export function GroupPage() {
     try {
       const res = await apiRequest<{ group: GroupDetailDto }>(`/api/groups/${id}`);
       setGroup(res.group);
+      setError(null);
 
       if (res.group.isOrganizer) {
         const exRes = await apiRequest<{ exclusions: ExclusionDto[] }>(
@@ -269,7 +356,10 @@ export function GroupPage() {
 
         if (aRes.assignment) {
           setDeliveryStatus(
-            aRes.assignment.deliveryStatus === 'NONE' ? 'SHIPPED' : aRes.assignment.deliveryStatus,
+            aRes.assignment.deliveryStatus === 'NONE' ||
+              aRes.assignment.deliveryStatus === 'DELIVERED'
+              ? 'SHIPPED'
+              : aRes.assignment.deliveryStatus,
           );
           setDeliveryCarrier(
             aRes.assignment.deliveryCarrier ||
@@ -278,10 +368,13 @@ export function GroupPage() {
           );
           setTrackingCode(aRes.assignment.trackingCode || '');
           setDeliveryNote(aRes.assignment.deliveryNote || '');
+          if (aRes.assignment.deliveryStatus !== 'NONE') {
+            setOptionalDeliveryOpen(true);
+          }
         }
       }
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : t('group.loadError'));
+      setError(getLocalizedErrorMessage(err, t, 'group.loadError'));
     } finally {
       setLoading(false);
     }
@@ -291,11 +384,9 @@ export function GroupPage() {
     void loadGroup();
   }, [loadGroup]);
 
-  // Increment chat unread badge live when a message arrives while not viewing the chat tab
+  // Reactive Socket.IO listener: increment chat unread badge live when not viewing chat tab
   useEffect(() => {
-    if (!id || tab === 'chat') return;
-    const sock = getSocket();
-    if (!sock) return;
+    if (!id || tab === 'chat' || !socket) return;
 
     const handleIncoming = (payload: { groupId: string; channel: 'recipient' | 'santa' }) => {
       if (payload.groupId !== id) return;
@@ -306,27 +397,71 @@ export function GroupPage() {
       }));
     };
 
-    sock.on('chat:message', handleIncoming);
+    socket.on('chat:message', handleIncoming);
     return () => {
-      sock.off('chat:message', handleIncoming);
+      socket.off('chat:message', handleIncoming);
     };
-  }, [id, tab]);
+  }, [id, tab, socket]);
+
+  // Auto-refresh group data whenever a relevant live notification arrives for this group
+  useEffect(() => {
+    if (!id || !lastNotification) return;
+    if (lastHandledNotifIdRef.current === lastNotification.id) return;
+    if (
+      GROUP_REFRESH_NOTIFICATION_TYPES.has(lastNotification.type) &&
+      lastNotification.linkUrl?.includes(`/groups/${id}`)
+    ) {
+      lastHandledNotifIdRef.current = lastNotification.id;
+      void loadGroup();
+    }
+  }, [id, lastNotification, loadGroup]);
+
+  // Close edit group modal on Escape key
+  useEffect(() => {
+    if (!editOpen || deleteGroupConfirmOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !savingEdit) {
+        e.preventDefault();
+        setEditOpen(false);
+      }
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [editOpen, savingEdit, deleteGroupConfirmOpen]);
 
   const handleCopyCode = async () => {
     if (!group) return;
-    await navigator.clipboard.writeText(group.inviteCode);
-    triggerHaptic('success');
-    setCopiedCode(true);
-    window.setTimeout(() => setCopiedCode(false), 2000);
+    const copied = await copyToClipboard(group.inviteCode);
+    if (copied) {
+      triggerHaptic('success');
+      setCopiedCode(true);
+      showCopyToast(t('group.codeCopiedToast', { defaultValue: 'Код скопирован!' }));
+      window.setTimeout(() => setCopiedCode(false), 2000);
+    }
   };
 
   const handleCopyInviteLink = async () => {
     if (!group) return;
     const url = `${window.location.origin}/join/${group.inviteCode}`;
-    await navigator.clipboard.writeText(url);
-    triggerHaptic('success');
-    setCopiedLink(true);
-    window.setTimeout(() => setCopiedLink(false), 2000);
+    const copied = await copyToClipboard(url);
+    if (copied) {
+      triggerHaptic('success');
+      setCopiedLink(true);
+      showCopyToast(t('group.copied'));
+      window.setTimeout(() => setCopiedLink(false), 2000);
+    }
+  };
+
+  const handleCopyTrackingCode = async (code: string) => {
+    const copied = await copyToClipboard(code);
+    if (copied) {
+      triggerHaptic('success');
+      setCopiedTrack(true);
+      showCopyToast(t('group.codeCopiedToast', { defaultValue: 'Код скопирован!' }));
+      window.setTimeout(() => setCopiedTrack(false), 2000);
+    }
   };
 
   const openEditModal = () => {
@@ -345,13 +480,23 @@ export function GroupPage() {
     e.preventDefault();
     if (!group) return;
     setEditError(null);
+
+    if (editDrawAt && editEventDate && new Date(editEventDate) < new Date(editDrawAt)) {
+      setEditError(
+        t('errors.INVALID_DATES', {
+          defaultValue: 'Дата вручения подарков должна быть позже даты жеребьёвки.',
+        }),
+      );
+      return;
+    }
+
     setSavingEdit(true);
     try {
       await apiRequest(`/api/groups/${group.id}`, {
         method: 'PATCH',
         body: JSON.stringify({
           title: editTitle.trim(),
-          budgetAmount: Number(editBudget),
+          budgetAmount: Math.round(Number(editBudget)),
           currency: editCurrency,
           drawAt: new Date(editDrawAt).toISOString(),
           eventDate: new Date(editEventDate).toISOString(),
@@ -362,9 +507,23 @@ export function GroupPage() {
       setEditOpen(false);
       await loadGroup();
     } catch (err) {
-      setEditError(err instanceof ApiError ? err.message : t('group.editError'));
+      setEditError(getLocalizedErrorMessage(err, t, 'group.editError'));
     } finally {
       setSavingEdit(false);
+    }
+  };
+
+  const handleDeleteGroup = async () => {
+    if (!group) return;
+    setDeleteGroupError(null);
+    setDeletingGroup(true);
+    try {
+      await apiRequest(`/api/groups/${group.id}`, { method: 'DELETE' });
+      triggerHaptic('success');
+      navigate('/', { replace: true });
+    } catch (err) {
+      setDeleteGroupError(getLocalizedErrorMessage(err, t));
+      setDeletingGroup(false);
     }
   };
 
@@ -377,18 +536,27 @@ export function GroupPage() {
       triggerHaptic('success');
       navigate('/', { replace: true });
     } catch (err) {
-      setLeaveError(err instanceof ApiError ? err.message : t('group.leaveError'));
+      setLeaveError(getLocalizedErrorMessage(err, t, 'group.leaveError'));
       setLeaving(false);
     }
   };
 
-  const handleRemoveMember = async (memberId: string) => {
-    if (!group) return;
+  const handleConfirmRemoveMember = async () => {
+    if (!group || !memberToRemove) return;
+    setRemovingMember(true);
+    setDrawError(null);
     try {
-      await apiRequest(`/api/groups/${group.id}/members/${memberId}`, { method: 'DELETE' });
+      await apiRequest(`/api/groups/${group.id}/members/${memberToRemove.id}`, {
+        method: 'DELETE',
+      });
+      triggerHaptic('success');
+      setMemberToRemove(null);
       await loadGroup();
     } catch (err) {
-      setDrawError(err instanceof ApiError ? err.message : t('group.members.removeError'));
+      setDrawError(getLocalizedErrorMessage(err, t, 'group.members.removeError'));
+      setMemberToRemove(null);
+    } finally {
+      setRemovingMember(false);
     }
   };
 
@@ -404,9 +572,10 @@ export function GroupPage() {
       });
       setFromMemberId('');
       setToMemberId('');
+      triggerHaptic('light');
       await loadGroup();
     } catch (err) {
-      setDrawError(err instanceof ApiError ? err.message : t('group.exclusions.addError'));
+      setDrawError(getLocalizedErrorMessage(err, t, 'group.exclusions.addError'));
     } finally {
       setSavingExclusion(false);
     }
@@ -414,8 +583,15 @@ export function GroupPage() {
 
   const handleDeleteExclusion = async (exclusionId: string) => {
     if (!group) return;
-    await apiRequest(`/api/groups/${group.id}/exclusions/${exclusionId}`, { method: 'DELETE' });
-    await loadGroup();
+    setDrawError(null);
+    try {
+      await apiRequest(`/api/groups/${group.id}/exclusions/${exclusionId}`, {
+        method: 'DELETE',
+      });
+      await loadGroup();
+    } catch (err) {
+      setDrawError(getLocalizedErrorMessage(err, t));
+    }
   };
 
   const handleRunDraw = async () => {
@@ -423,20 +599,35 @@ export function GroupPage() {
     setDrawing(true);
     setDrawError(null);
     try {
-      await apiRequest(`/api/groups/${group.id}/draw`, { method: 'POST' });
+      await apiRequest(`/api/groups/${group.id}/draw`, {
+        method: 'POST',
+        body: JSON.stringify({ avoidMutualPairs: !allowMutualPairs }),
+      });
       triggerHaptic('success');
+      setDrawConfirmOpen(false);
+      setOfferMutualPairsRetry(false);
       await loadGroup();
       setTab('recipient');
+      setSearchParams({ tab: 'recipient' }, { replace: true });
     } catch (err) {
-      setDrawError(err instanceof ApiError ? err.message : t('group.draw.error'));
+      if (
+        err instanceof ApiError &&
+        (err.code === 'NO_SOLUTION_WITHOUT_MUTUAL_PAIRS' ||
+          err.code === 'ONLY_MUTUAL_PAIRS_POSSIBLE')
+      ) {
+        setOfferMutualPairsRetry(true);
+      }
+      setDrawError(getLocalizedErrorMessage(err, t, 'group.draw.error'));
+      setDrawConfirmOpen(false);
     } finally {
       setDrawing(false);
     }
   };
 
   const handleToggleBought = async () => {
-    if (!group || !assignment) return;
+    if (!group || !assignment || assignment.giftReceived) return;
     setTogglingBought(true);
+    setRecipientActionError(null);
     try {
       await apiRequest(`/api/groups/${group.id}/my-assignment/bought`, {
         method: 'PATCH',
@@ -444,6 +635,8 @@ export function GroupPage() {
       });
       triggerHaptic('success');
       await loadGroup();
+    } catch (err) {
+      setRecipientActionError(getLocalizedErrorMessage(err, t));
     } finally {
       setTogglingBought(false);
     }
@@ -452,6 +645,7 @@ export function GroupPage() {
   const handleToggleReceived = async () => {
     if (!group || !incoming) return;
     setTogglingReceived(true);
+    setIncomingError(null);
     try {
       await apiRequest(`/api/groups/${group.id}/my-incoming/received`, {
         method: 'PATCH',
@@ -459,6 +653,8 @@ export function GroupPage() {
       });
       triggerHaptic('success');
       await loadGroup();
+    } catch (err) {
+      setIncomingError(getLocalizedErrorMessage(err, t));
     } finally {
       setTogglingReceived(false);
     }
@@ -466,9 +662,10 @@ export function GroupPage() {
 
   const handleSaveDelivery = async (e: FormEvent) => {
     e.preventDefault();
-    if (!group) return;
+    if (!group || assignment?.giftReceived) return;
     setSavingDelivery(true);
     setDeliverySaved(false);
+    setRecipientActionError(null);
     try {
       await apiRequest(`/api/groups/${group.id}/my-assignment/delivery`, {
         method: 'PATCH',
@@ -483,6 +680,8 @@ export function GroupPage() {
       triggerHaptic('success');
       await loadGroup();
       window.setTimeout(() => setDeliverySaved(false), 3000);
+    } catch (err) {
+      setRecipientActionError(getLocalizedErrorMessage(err, t));
     } finally {
       setSavingDelivery(false);
     }
@@ -491,30 +690,23 @@ export function GroupPage() {
   const handleLoadAiIdeas = async () => {
     if (!group) return;
     setLoadingIdeas(true);
+    setAiIdeasError(null);
     try {
-      const res = await apiRequest<{
-        ideas: Array<{
-          title: string;
-          approxPrice: string;
-          reason: string;
-          kaspiSearchUrl: string;
-          wbSearchUrl: string;
-        }>;
-      }>(`/api/groups/${group.id}/ai-gift-ideas`, { method: 'POST' });
+      const res = await apiRequest<{ ideas: AiGiftIdeaDto[] }>(
+        `/api/groups/${group.id}/ai-gift-ideas`,
+        { method: 'POST' },
+      );
       setAiIdeas(res.ideas);
+      triggerHaptic('light');
     } catch (err) {
-      setDrawError(err instanceof ApiError ? err.message : t('group.recipient.aiIdeasError'));
+      setAiIdeasError(getLocalizedErrorMessage(err, t, 'group.recipient.aiIdeasError'));
     } finally {
       setLoadingIdeas(false);
     }
   };
 
   if (loading) {
-    return (
-      <div className="flex min-h-[45vh] items-center justify-center">
-        <Loader2 className="h-8 w-8 animate-spin text-festive-gold" />
-      </div>
-    );
+    return <GroupSkeleton />;
   }
 
   if (error || !group) {
@@ -540,6 +732,8 @@ export function GroupPage() {
 
   const deliveryStatusLabel = (status: DeliveryStatus): string =>
     t(`group.deliveryStatus.${status}`);
+
+  const recipientNeedsDelivery = Boolean(assignment?.receiver.wishlist?.needsDelivery);
 
   return (
     <div className="space-y-5">
@@ -584,15 +778,14 @@ export function GroupPage() {
                 )}
               </button>
 
-              <a
-                href={telegramShareUrl}
-                target="_blank"
-                rel="noopener noreferrer"
+              <button
+                type="button"
+                onClick={() => openTelegramLink(telegramShareUrl)}
                 className="inline-flex items-center gap-1.5 rounded-xl border border-sky-400/40 bg-sky-500/20 px-3 py-1.5 text-xs font-semibold text-sky-100 transition hover:bg-sky-500/30"
               >
                 <Send className="h-3.5 w-3.5 text-sky-300" />
                 <span>{t('group.shareTelegram')}</span>
-              </a>
+              </button>
             </>
           )}
         </div>
@@ -628,11 +821,14 @@ export function GroupPage() {
             </button>
           )}
         </div>
+
         <div className="mt-2 flex flex-wrap items-center gap-3 text-xs text-slate-300">
           <span className="inline-flex items-center gap-1">
             <Gift className="h-3.5 w-3.5 text-festive-gold" />
             {t('group.budget')}{' '}
-            <strong className="text-white">{formatMoney(group.budgetAmount, group.currency)}</strong>
+            <strong className="text-white">
+              {formatMoney(group.budgetAmount, group.currency, i18n.language)}
+            </strong>
           </span>
           <span className="inline-flex items-center gap-1">
             <Shuffle className="h-3.5 w-3.5 text-sky-300" />
@@ -689,125 +885,168 @@ export function GroupPage() {
 
         {/* Incoming Gift Status & Anonymous PVZ Tracking Card for Receiver */}
         {group.status !== 'OPEN' && incoming && (
-          <div className="mt-4 rounded-2xl border border-emerald-400/25 bg-emerald-500/10 p-4 flex flex-wrap items-center justify-between gap-3">
-            <div className="space-y-1">
-              <p className="flex items-center gap-1.5 text-xs font-bold text-emerald-200">
-                <Package className="h-4 w-4" />
-                <span>{t('group.incomingTitle')}</span>
-              </p>
-              <p className="text-xs text-slate-200">
-                {incoming.giftReceived
-                  ? t('group.incomingReceived')
-                  : incoming.deliveryStatus !== 'NONE'
-                    ? `${deliveryStatusLabel(incoming.deliveryStatus)}${incoming.deliveryCarrier ? ` (${incoming.deliveryCarrier})` : ''}`
-                    : incoming.giftBought
-                      ? t('group.incomingBought')
-                      : t('group.incomingChoosing')}
-              </p>
+          <div className="mt-4 rounded-2xl border border-emerald-400/25 bg-emerald-500/10 p-4 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="space-y-1">
+                <p className="flex items-center gap-1.5 text-xs font-bold text-emerald-200">
+                  <Package className="h-4 w-4" />
+                  <span>{t('group.incomingTitle')}</span>
+                </p>
+                <p className="text-xs text-slate-200">
+                  {incoming.giftReceived
+                    ? t('group.incomingReceived')
+                    : incoming.deliveryStatus !== 'NONE'
+                      ? `${deliveryStatusLabel(incoming.deliveryStatus)}${
+                          incoming.deliveryCarrier
+                            ? ` (${localizeDeliveryProvider(incoming.deliveryCarrier, i18n.language)})`
+                            : ''
+                        }`
+                      : incoming.giftBought
+                        ? t('group.incomingBought')
+                        : t('group.incomingChoosing')}
+                </p>
 
-              {incoming.trackingCode && (
-                <div className="flex flex-wrap items-center gap-2 pt-1">
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      await navigator.clipboard.writeText(incoming.trackingCode || '');
-                      setCopiedTrack(true);
-                      window.setTimeout(() => setCopiedTrack(false), 2000);
-                    }}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-festive-gold/40 bg-winter-950/70 px-2.5 py-1 font-mono text-xs font-bold text-festive-gold"
-                  >
-                    <span>
-                      {t('group.trackingCodePrefix', { code: incoming.trackingCode })}
-                    </span>
-                    {copiedTrack ? (
-                      <Check className="h-3.5 w-3.5" />
-                    ) : (
-                      <Copy className="h-3.5 w-3.5" />
+                {incoming.trackingCode && (
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyTrackingCode(incoming.trackingCode || '')}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-festive-gold/40 bg-winter-950/70 px-2.5 py-1 font-mono text-xs font-bold text-festive-gold transition hover:bg-winter-950"
+                    >
+                      <span>
+                        {t('group.trackingCodePrefix', { code: incoming.trackingCode })}
+                      </span>
+                      {copiedTrack ? (
+                        <Check className="h-3.5 w-3.5" />
+                      ) : (
+                        <Copy className="h-3.5 w-3.5" />
+                      )}
+                    </button>
+                    {incoming.deliveryNote && (
+                      <span className="text-[11px] text-slate-300">{incoming.deliveryNote}</span>
                     )}
-                  </button>
-                  {incoming.deliveryNote && (
-                    <span className="text-[11px] text-slate-300">{incoming.deliveryNote}</span>
-                  )}
-                </div>
-              )}
+                  </div>
+                )}
+              </div>
+
+              <button
+                type="button"
+                disabled={togglingReceived}
+                onClick={handleToggleReceived}
+                className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
+                  incoming.giftReceived
+                    ? 'border border-emerald-400/50 bg-emerald-500/25 text-emerald-100'
+                    : 'bg-emerald-500 text-winter-950 hover:brightness-105'
+                }`}
+              >
+                {togglingReceived ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                )}
+                <span>
+                  {incoming.giftReceived ? t('group.markReceivedDone') : t('group.markReceived')}
+                </span>
+              </button>
             </div>
 
-            <button
-              type="button"
-              disabled={togglingReceived}
-              onClick={handleToggleReceived}
-              className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
-                incoming.giftReceived
-                  ? 'border border-emerald-400/50 bg-emerald-500/25 text-emerald-100'
-                  : 'bg-emerald-500 text-winter-950 hover:brightness-105'
-              }`}
-            >
-              {togglingReceived ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <CheckCircle2 className="h-3.5 w-3.5" />
-              )}
-              <span>
-                {incoming.giftReceived ? t('group.markReceivedDone') : t('group.markReceived')}
-              </span>
-            </button>
+            {incomingError && (
+              <div
+                role="alert"
+                className="rounded-xl border border-festive-red/40 bg-festive-red/15 px-3 py-2 text-xs text-rose-200"
+              >
+                {incomingError}
+              </div>
+            )}
           </div>
         )}
       </div>
 
-      {/* Navigation Tabs */}
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+      {tabGuardNotice && (
+        <div
+          role="status"
+          className="flex items-center justify-between gap-2 rounded-2xl border border-amber-400/35 bg-amber-500/15 px-4 py-2.5 text-xs text-amber-100"
+        >
+          <span className="flex items-center gap-2">
+            <Info className="h-4 w-4 shrink-0 text-amber-300" />
+            <span>{tabGuardNotice}</span>
+          </span>
+          <button
+            type="button"
+            onClick={() => setTabGuardNotice(null)}
+            aria-label={t('group.leaveCancel')}
+            className="rounded-lg p-1 text-amber-200 hover:bg-white/10"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* Navigation Tabs — horizontal scrollable pills on mobile, 5-column grid on sm+ */}
+      <div
+        role="tablist"
+        aria-label={group.title}
+        className="flex overflow-x-auto no-scrollbar [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:grid sm:grid-cols-5 gap-1.5 pb-0.5"
+      >
         <button
           type="button"
-          onClick={() => setTab('members')}
-          className={`flex items-center justify-center gap-1.5 rounded-2xl border px-3 py-2.5 text-xs font-bold transition ${
+          role="tab"
+          aria-selected={tab === 'members'}
+          onClick={() => selectTab('members')}
+          className={`flex shrink-0 whitespace-nowrap items-center justify-center gap-1.5 rounded-2xl border px-3.5 py-2.5 text-xs font-bold transition ${
             tab === 'members'
               ? 'border-festive-gold bg-festive-gold text-winter-950'
               : 'border-white/10 bg-winter-800/70 text-slate-300 hover:text-white'
           }`}
         >
-          <Users className="h-4 w-4" />
+          <Users className="h-4 w-4 shrink-0" />
           <span>{t('group.tabs.members', { count: group.members.length })}</span>
         </button>
 
         <button
           type="button"
-          onClick={() => setTab('wishlist')}
-          className={`flex items-center justify-center gap-1.5 rounded-2xl border px-3 py-2.5 text-xs font-bold transition ${
+          role="tab"
+          aria-selected={tab === 'wishlist'}
+          onClick={() => selectTab('wishlist')}
+          className={`flex shrink-0 whitespace-nowrap items-center justify-center gap-1.5 rounded-2xl border px-3.5 py-2.5 text-xs font-bold transition ${
             tab === 'wishlist'
               ? 'border-festive-gold bg-festive-gold text-winter-950'
               : 'border-white/10 bg-winter-800/70 text-slate-300 hover:text-white'
           }`}
         >
-          <Sparkles className="h-4 w-4" />
+          <Sparkles className="h-4 w-4 shrink-0" />
           <span>{t('group.tabs.wishlist')}</span>
         </button>
 
         <button
           type="button"
+          role="tab"
+          aria-selected={tab === 'recipient'}
           disabled={group.status === 'OPEN'}
-          onClick={() => setTab('recipient')}
-          className={`flex items-center justify-center gap-1.5 rounded-2xl border px-3 py-2.5 text-xs font-bold transition disabled:opacity-40 ${
+          onClick={() => selectTab('recipient')}
+          className={`flex shrink-0 whitespace-nowrap items-center justify-center gap-1.5 rounded-2xl border px-3.5 py-2.5 text-xs font-bold transition disabled:opacity-40 ${
             tab === 'recipient'
               ? 'border-festive-gold bg-festive-gold text-winter-950'
               : 'border-white/10 bg-winter-800/70 text-slate-300 hover:text-white'
           }`}
         >
-          <Gift className="h-4 w-4" />
+          <Gift className="h-4 w-4 shrink-0" />
           <span>{t('group.tabs.recipient')}</span>
         </button>
 
         <button
           type="button"
+          role="tab"
+          aria-selected={tab === 'chat'}
           disabled={group.status === 'OPEN'}
-          onClick={() => setTab('chat')}
-          className={`relative flex items-center justify-center gap-1.5 rounded-2xl border px-3 py-2.5 text-xs font-bold transition disabled:opacity-40 ${
+          onClick={() => selectTab('chat')}
+          className={`relative flex shrink-0 whitespace-nowrap items-center justify-center gap-1.5 rounded-2xl border px-3.5 py-2.5 text-xs font-bold transition disabled:opacity-40 ${
             tab === 'chat'
               ? 'border-festive-gold bg-festive-gold text-winter-950'
               : 'border-white/10 bg-winter-800/70 text-slate-300 hover:text-white'
           }`}
         >
-          <MessageCircle className="h-4 w-4" />
+          <MessageCircle className="h-4 w-4 shrink-0" />
           <span>{t('group.tabs.chat')}</span>
           {chatUnread.total > 0 && (
             <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-festive-red px-1 text-[10px] font-bold text-white">
@@ -818,25 +1057,45 @@ export function GroupPage() {
 
         <button
           type="button"
+          role="tab"
+          aria-selected={tab === 'reveal'}
           disabled={group.status === 'OPEN'}
-          onClick={() => setTab('reveal')}
-          className={`col-span-2 sm:col-span-1 flex items-center justify-center gap-1.5 rounded-2xl border px-3 py-2.5 text-xs font-bold transition disabled:opacity-40 ${
+          onClick={() => selectTab('reveal')}
+          className={`flex shrink-0 whitespace-nowrap items-center justify-center gap-1.5 rounded-2xl border px-3.5 py-2.5 text-xs font-bold transition disabled:opacity-40 ${
             tab === 'reveal'
               ? 'border-festive-gold bg-festive-gold text-winter-950'
               : 'border-white/10 bg-winter-800/70 text-slate-300 hover:text-white'
           }`}
         >
-          <PartyPopper className="h-4 w-4" />
+          <PartyPopper className="h-4 w-4 shrink-0" />
           <span>{t('group.tabs.reveal')}</span>
         </button>
       </div>
 
       {/* TAB: MEMBERS & ORGANIZER CONTROLS */}
       {tab === 'members' && (
-        <div className="space-y-5">
+        <div role="tabpanel" className="space-y-5">
           {drawError && (
-            <div className="rounded-2xl border border-festive-red/40 bg-festive-red/15 px-4 py-3 text-xs text-rose-200">
-              {drawError}
+            <div
+              role="alert"
+              className="rounded-2xl border border-festive-red/40 bg-festive-red/15 px-4 py-3 text-xs text-rose-200 space-y-2.5"
+            >
+              <p>{drawError}</p>
+              {offerMutualPairsRetry && group.isOrganizer && group.status === 'OPEN' && (
+                <label className="flex items-center gap-2 rounded-xl border border-amber-400/35 bg-amber-500/10 p-2.5 text-xs font-medium text-amber-100 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={allowMutualPairs}
+                    onChange={(e) => setAllowMutualPairs(e.target.checked)}
+                    className="h-4 w-4 accent-festive-gold"
+                  />
+                  <span>
+                    {t('group.allowMutualPairsOption', {
+                      defaultValue: 'Разрешить взаимные пары (когда двое дарят друг другу)',
+                    })}
+                  </span>
+                </label>
+              )}
             </div>
           )}
 
@@ -897,8 +1156,9 @@ export function GroupPage() {
                     {group.isOrganizer && group.status === 'OPEN' && !m.isOrganizer && (
                       <button
                         type="button"
-                        onClick={() => handleRemoveMember(m.id)}
+                        onClick={() => setMemberToRemove(m)}
                         title={t('group.members.removeTitle')}
+                        aria-label={`${t('group.members.removeTitle')}: ${m.displayName}`}
                         className="rounded-lg border border-white/10 p-1.5 text-slate-400 hover:border-festive-red/40 hover:text-rose-300"
                       >
                         <Trash2 className="h-4 w-4" />
@@ -921,6 +1181,7 @@ export function GroupPage() {
 
                 <form onSubmit={handleAddExclusion} className="mt-3 grid gap-2 sm:grid-cols-3">
                   <select
+                    aria-label={t('group.exclusions.member1Placeholder')}
                     value={fromMemberId}
                     onChange={(e) => setFromMemberId(e.target.value)}
                     className="rounded-xl border border-white/15 bg-winter-950/70 px-3 py-2 text-xs text-white"
@@ -934,6 +1195,7 @@ export function GroupPage() {
                   </select>
 
                   <select
+                    aria-label={t('group.exclusions.member2Placeholder')}
                     value={toMemberId}
                     onChange={(e) => setToMemberId(e.target.value)}
                     className="rounded-xl border border-white/15 bg-winter-950/70 px-3 py-2 text-xs text-white"
@@ -979,7 +1241,8 @@ export function GroupPage() {
                         </span>
                         <button
                           type="button"
-                          onClick={() => handleDeleteExclusion(ex.id)}
+                          onClick={() => void handleDeleteExclusion(ex.id)}
+                          aria-label={`${ex.fromName} ↛ ${ex.toName}`}
                           className="text-slate-400 hover:text-rose-300"
                         >
                           ×
@@ -990,11 +1253,27 @@ export function GroupPage() {
                 )}
               </div>
 
-              <div className="border-t border-white/10 pt-4">
+              <div className="border-t border-white/10 pt-4 space-y-3">
+                {offerMutualPairsRetry && (
+                  <label className="flex items-center gap-2 rounded-xl border border-amber-400/30 bg-amber-500/10 p-2.5 text-xs text-amber-100 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={allowMutualPairs}
+                      onChange={(e) => setAllowMutualPairs(e.target.checked)}
+                      className="h-4 w-4 accent-festive-gold"
+                    />
+                    <span>
+                      {t('group.allowMutualPairsOption', {
+                        defaultValue: 'Разрешить взаимные пары (когда двое дарят друг другу)',
+                      })}
+                    </span>
+                  </label>
+                )}
+
                 <button
                   type="button"
                   disabled={drawing || group.members.length < 3}
-                  onClick={handleRunDraw}
+                  onClick={() => setDrawConfirmOpen(true)}
                   className="flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-festive-red to-rose-600 py-3.5 text-sm font-extrabold text-white shadow-lg shadow-festive-red/25 transition hover:brightness-110 disabled:opacity-50"
                 >
                   {drawing ? (
@@ -1016,16 +1295,27 @@ export function GroupPage() {
 
       {/* TAB: MY WISHLIST + DEEPSEEK AI + PVZ */}
       {tab === 'wishlist' && (
-        <WishlistTab
-          groupId={group.id}
-          allowAnonymousDelivery={group.allowAnonymousDelivery}
-          onUpdated={() => void loadGroup()}
-        />
+        <div role="tabpanel">
+          <WishlistTab
+            groupId={group.id}
+            allowAnonymousDelivery={group.allowAnonymousDelivery}
+            onUpdated={() => void loadGroup()}
+          />
+        </div>
       )}
 
       {/* TAB: MY RECIPIENT + STATUSES + ANONYMOUS PVZ DELIVERY + AI IDEAS */}
       {tab === 'recipient' && assignment && (
-        <div className="glass-card rounded-3xl p-6 space-y-5">
+        <div role="tabpanel" className="glass-card rounded-3xl p-5 sm:p-6 space-y-5">
+          {recipientActionError && (
+            <div
+              role="alert"
+              className="rounded-2xl border border-festive-red/40 bg-festive-red/15 px-4 py-3 text-xs text-rose-200"
+            >
+              {recipientActionError}
+            </div>
+          )}
+
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="flex items-center gap-4">
               <Avatar
@@ -1045,116 +1335,181 @@ export function GroupPage() {
 
             <button
               type="button"
-              disabled={togglingBought}
+              disabled={togglingBought || assignment.giftReceived}
+              title={
+                assignment.giftReceived
+                  ? t('errors.ALREADY_RECEIVED', {
+                      defaultValue: 'Подарок уже отмечен как полученный.',
+                    })
+                  : undefined
+              }
               onClick={handleToggleBought}
-              className={`inline-flex items-center gap-2 rounded-2xl px-4 py-2.5 text-xs font-extrabold transition ${
-                assignment.giftBought
-                  ? 'border border-festive-gold/50 bg-festive-gold/20 text-festive-gold'
-                  : 'bg-festive-gold text-winter-950 hover:brightness-105'
+              className={`inline-flex items-center gap-2 rounded-2xl px-4 py-2.5 text-xs font-extrabold transition disabled:cursor-not-allowed ${
+                assignment.giftReceived
+                  ? 'border border-emerald-400/50 bg-emerald-500/20 text-emerald-200 opacity-80'
+                  : assignment.giftBought
+                    ? 'border border-festive-gold/50 bg-festive-gold/20 text-festive-gold disabled:opacity-60'
+                    : 'bg-festive-gold text-winter-950 hover:brightness-105 disabled:opacity-60'
               }`}
             >
               {togglingBought ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
+              ) : assignment.giftReceived ? (
+                <CheckCircle2 className="h-4 w-4" />
               ) : (
                 <Gift className="h-4 w-4" />
               )}
               <span>
-                {assignment.giftBought
-                  ? t('group.recipient.giftBoughtDone')
-                  : t('group.recipient.markGiftBought')}
+                {assignment.giftReceived
+                  ? t('group.incomingReceived')
+                  : assignment.giftBought
+                    ? t('group.recipient.giftBoughtDone')
+                    : t('group.recipient.markGiftBought')}
               </span>
             </button>
           </div>
 
-          {assignment.receiver.wishlist?.needsDelivery && (
+          {/* Anonymous Delivery Section (shown whenever group allows anonymous delivery) */}
+          {group.allowAnonymousDelivery && (
             <div className="rounded-2xl border border-festive-pine/40 bg-festive-pine/15 p-4 text-xs text-slate-200 space-y-3">
-              <div>
-                <div className="flex items-center gap-2 font-bold text-emerald-300">
-                  <MapPin className="h-4 w-4" />
-                  <span>{t('group.recipient.anonymousDeliveryTitle')}</span>
-                </div>
-                <p className="mt-1 font-medium text-white">
-                  {assignment.receiver.wishlist.deliveryProvider} ·{' '}
-                  {assignment.receiver.wishlist.deliveryCity} —{' '}
-                  {assignment.receiver.wishlist.pickupPointAddress}
-                </p>
-                {assignment.receiver.wishlist.pickupPointNote && (
-                  <p className="mt-0.5 text-slate-300">
-                    {assignment.receiver.wishlist.pickupPointNote}
+              {recipientNeedsDelivery && assignment.receiver.wishlist ? (
+                <div>
+                  <div className="flex items-center gap-2 font-bold text-emerald-300">
+                    <MapPin className="h-4 w-4" />
+                    <span>{t('group.recipient.anonymousDeliveryTitle')}</span>
+                  </div>
+                  <p className="mt-1 font-medium text-white">
+                    {localizeDeliveryProvider(
+                      assignment.receiver.wishlist.deliveryProvider,
+                      i18n.language,
+                    )}{' '}
+                    · {assignment.receiver.wishlist.deliveryCity} —{' '}
+                    {assignment.receiver.wishlist.pickupPointAddress}
                   </p>
-                )}
-              </div>
-
-              {/* Anonymous Tracking / Pickup Code Relay Form */}
-              <form
-                onSubmit={handleSaveDelivery}
-                className="rounded-xl border border-white/10 bg-winter-950/60 p-3.5 space-y-2.5"
-              >
-                <p className="flex items-center gap-1.5 text-xs font-bold text-festive-gold">
-                  <Truck className="h-4 w-4" />
-                  <span>{t('group.recipient.relayTrackingTitle')}</span>
-                </p>
-
-                <div className="grid gap-2 sm:grid-cols-2">
-                  <select
-                    value={deliveryStatus}
-                    onChange={(e) => setDeliveryStatus(e.target.value as DeliveryStatus)}
-                    className="rounded-xl border border-white/15 bg-winter-900 px-3 py-2 text-xs text-white"
-                  >
-                    <option value="PREPARING">{t('group.recipient.statusPreparing')}</option>
-                    <option value="SHIPPED">{t('group.recipient.statusShipped')}</option>
-                    <option value="READY_FOR_PICKUP">
-                      {t('group.recipient.statusReadyForPickup')}
-                    </option>
-                  </select>
-
-                  <select
-                    value={deliveryCarrier}
-                    onChange={(e) => setDeliveryCarrier(e.target.value)}
-                    className="rounded-xl border border-white/15 bg-winter-900 px-3 py-2 text-xs text-white"
-                  >
-                    {DELIVERY_PROVIDERS.map((p) => (
-                      <option key={p} value={p}>
-                        {p}
-                      </option>
-                    ))}
-                  </select>
-
-                  <input
-                    type="text"
-                    value={trackingCode}
-                    onChange={(e) => setTrackingCode(e.target.value)}
-                    placeholder={t('group.recipient.trackingPlaceholder')}
-                    className="rounded-xl border border-white/15 bg-winter-900 px-3 py-2 text-xs text-white placeholder:text-slate-500"
-                  />
-
-                  <input
-                    type="text"
-                    value={deliveryNote}
-                    onChange={(e) => setDeliveryNote(e.target.value)}
-                    placeholder={t('group.recipient.deliveryNotePlaceholder')}
-                    className="rounded-xl border border-white/15 bg-winter-900 px-3 py-2 text-xs text-white placeholder:text-slate-500"
-                  />
-                </div>
-
-                <div className="flex items-center justify-between">
-                  {deliverySaved ? (
-                    <span className="text-xs font-semibold text-emerald-300">
-                      {t('group.recipient.deliverySent')}
-                    </span>
-                  ) : (
-                    <span />
+                  {assignment.receiver.wishlist.pickupPointNote && (
+                    <p className="mt-0.5 text-slate-300">
+                      {assignment.receiver.wishlist.pickupPointNote}
+                    </p>
                   )}
-                  <button
-                    type="submit"
-                    disabled={savingDelivery}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-festive-pine px-4 py-2 text-xs font-bold text-white hover:brightness-110 disabled:opacity-60"
-                  >
-                    {savingDelivery && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                    <span>{t('group.recipient.updateDelivery')}</span>
-                  </button>
                 </div>
-              </form>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setOptionalDeliveryOpen((v) => !v)}
+                  className="flex w-full items-center justify-between gap-2 text-left"
+                >
+                  <div>
+                    <div className="flex items-center gap-1.5 font-bold text-emerald-300">
+                      <Truck className="h-4 w-4" />
+                      <span>{t('group.recipient.relayTrackingTitle')}</span>
+                    </div>
+                    <p className="mt-0.5 text-[11px] text-slate-300">
+                      {t('group.deliveryOptionalHint', {
+                        defaultValue:
+                          'Получатель не указал адрес ПВЗ, но вы всё равно можете передать трек-номер или код выдачи анонимно.',
+                      })}
+                    </p>
+                  </div>
+                  {optionalDeliveryOpen ? (
+                    <ChevronUp className="h-4 w-4 shrink-0 text-slate-300" />
+                  ) : (
+                    <ChevronDown className="h-4 w-4 shrink-0 text-slate-300" />
+                  )}
+                </button>
+              )}
+
+              {(recipientNeedsDelivery || optionalDeliveryOpen) && (
+                <form
+                  onSubmit={handleSaveDelivery}
+                  className="rounded-xl border border-white/10 bg-winter-950/60 p-3.5 space-y-2.5"
+                >
+                  {recipientNeedsDelivery && (
+                    <p className="flex items-center gap-1.5 text-xs font-bold text-festive-gold">
+                      <Truck className="h-4 w-4" />
+                      <span>{t('group.recipient.relayTrackingTitle')}</span>
+                    </p>
+                  )}
+
+                  {assignment.giftReceived && (
+                    <div className="flex items-center gap-1.5 rounded-lg border border-emerald-400/35 bg-emerald-500/15 px-3 py-2 text-xs font-medium text-emerald-200">
+                      <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-300" />
+                      <span>
+                        {t('errors.ALREADY_RECEIVED', {
+                          defaultValue: 'Подарок уже отмечен как полученный.',
+                        })}
+                      </span>
+                    </div>
+                  )}
+
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    <select
+                      aria-label={t('group.recipient.relayTrackingTitle')}
+                      value={deliveryStatus}
+                      disabled={savingDelivery || assignment.giftReceived}
+                      onChange={(e) => setDeliveryStatus(e.target.value as DeliveryStatus)}
+                      className="rounded-xl border border-white/15 bg-winter-900 px-3 py-2 text-xs text-white disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      <option value="PREPARING">{t('group.recipient.statusPreparing')}</option>
+                      <option value="SHIPPED">{t('group.recipient.statusShipped')}</option>
+                      <option value="READY_FOR_PICKUP">
+                        {t('group.recipient.statusReadyForPickup')}
+                      </option>
+                    </select>
+
+                    <select
+                      aria-label={t('group.recipient.anonymousDeliveryTitle')}
+                      value={deliveryCarrier}
+                      disabled={savingDelivery || assignment.giftReceived}
+                      onChange={(e) => setDeliveryCarrier(e.target.value)}
+                      className="rounded-xl border border-white/15 bg-winter-900 px-3 py-2 text-xs text-white disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      {DELIVERY_PROVIDERS.map((p) => (
+                        <option key={p} value={p}>
+                          {localizeDeliveryProvider(p, i18n.language)}
+                        </option>
+                      ))}
+                    </select>
+
+                    <input
+                      type="text"
+                      value={trackingCode}
+                      disabled={savingDelivery || assignment.giftReceived}
+                      onChange={(e) => setTrackingCode(e.target.value)}
+                      placeholder={t('group.recipient.trackingPlaceholder')}
+                      aria-label={t('group.recipient.trackingPlaceholder')}
+                      className="rounded-xl border border-white/15 bg-winter-900 px-3 py-2 text-xs text-white placeholder:text-slate-500 disabled:cursor-not-allowed disabled:opacity-50"
+                    />
+
+                    <input
+                      type="text"
+                      value={deliveryNote}
+                      disabled={savingDelivery || assignment.giftReceived}
+                      onChange={(e) => setDeliveryNote(e.target.value)}
+                      placeholder={t('group.recipient.deliveryNotePlaceholder')}
+                      aria-label={t('group.recipient.deliveryNotePlaceholder')}
+                      className="rounded-xl border border-white/15 bg-winter-900 px-3 py-2 text-xs text-white placeholder:text-slate-500 disabled:cursor-not-allowed disabled:opacity-50"
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-between">
+                    {deliverySaved ? (
+                      <span className="text-xs font-semibold text-emerald-300">
+                        {t('group.recipient.deliverySent')}
+                      </span>
+                    ) : (
+                      <span />
+                    )}
+                    <button
+                      type="submit"
+                      disabled={savingDelivery || assignment.giftReceived}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-festive-pine px-4 py-2 text-xs font-bold text-white hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      {savingDelivery && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                      <span>{t('group.recipient.updateDelivery')}</span>
+                    </button>
+                  </div>
+                </form>
+              )}
             </div>
           )}
 
@@ -1182,45 +1537,86 @@ export function GroupPage() {
             </div>
           )}
 
+          {/* Recipient Wishlist Items (matching WishlistTab badge & thumbnail parity) */}
           <div className="space-y-2">
             <h3 className="text-sm font-bold text-white">{t('group.recipient.wishlistTitle')}</h3>
             {assignment.receiver.wishlist?.items.length ? (
               <div className="grid gap-3 sm:grid-cols-2">
-                {assignment.receiver.wishlist.items.map((item) => (
-                  <div
-                    key={item.id}
-                    className="rounded-2xl border border-white/10 bg-winter-950/60 p-3.5 flex gap-3"
-                  >
-                    {item.imageUrl && (
-                      <img
-                        src={item.imageUrl}
-                        alt={item.title}
-                        className="h-16 w-16 rounded-xl object-cover shrink-0 bg-winter-800"
-                      />
-                    )}
-                    <div className="min-w-0 flex-1">
-                      <p className="text-sm font-semibold text-white truncate">{item.title}</p>
-                      {item.price !== null && (
-                        <p className="text-xs font-bold text-festive-gold">
-                          {formatMoney(item.price, item.currency)}
+                {assignment.receiver.wishlist.items.map((item) => {
+                  const showThumb = Boolean(item.imageUrl && !brokenRecipientImages[item.id]);
+                  return (
+                    <div
+                      key={item.id}
+                      className="rounded-2xl border border-white/10 bg-winter-950/60 p-3.5 flex gap-3"
+                    >
+                      {showThumb ? (
+                        <img
+                          src={item.imageUrl!}
+                          alt={item.title}
+                          onError={() =>
+                            setBrokenRecipientImages((prev) => ({ ...prev, [item.id]: true }))
+                          }
+                          className="h-16 w-16 rounded-xl object-cover shrink-0 bg-winter-800"
+                        />
+                      ) : item.imageUrl ? (
+                        <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-xl bg-winter-800/80 text-festive-gold/60">
+                          <Gift className="h-6 w-6" aria-hidden="true" />
+                        </div>
+                      ) : null}
+
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm font-semibold text-white line-clamp-2">
+                          {item.title}
                         </p>
-                      )}
-                      {item.comment && (
-                        <p className="mt-0.5 text-xs text-slate-400 line-clamp-2">{item.comment}</p>
-                      )}
-                      {isSafeHttpUrl(item.url) && (
-                        <a
-                          href={item.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="mt-1 inline-block text-xs font-semibold text-sky-300 underline"
-                        >
-                          {t('group.recipient.openItem')}
-                        </a>
-                      )}
+
+                        <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                          {item.price !== null && (
+                            <span className="text-xs font-bold text-festive-gold">
+                              {formatMoney(item.price, item.currency, i18n.language)}
+                            </span>
+                          )}
+                          {item.fitsBudget === true && (
+                            <span className="rounded-md bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300">
+                              {t('wishlist.fitsBudget')}
+                            </span>
+                          )}
+                          {item.fitsBudget === false && (
+                            <span className="rounded-md bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300">
+                              {t('wishlist.overBudget')}
+                            </span>
+                          )}
+                          {item.marketplace && (
+                            <span className="rounded-md bg-white/10 px-1.5 py-0.5 text-[10px] uppercase text-slate-300">
+                              {item.marketplace}
+                            </span>
+                          )}
+                        </div>
+
+                        {item.comment && (
+                          <p className="mt-1 text-xs text-slate-400 line-clamp-2">
+                            {item.comment}
+                          </p>
+                        )}
+
+                        {isSafeHttpUrl(item.url) && (
+                          <a
+                            href={item.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={(e) => {
+                              e.preventDefault();
+                              openExternalLink(item.url!);
+                            }}
+                            className="mt-1.5 inline-flex items-center gap-1 text-xs font-semibold text-sky-300 hover:underline"
+                          >
+                            <span>{t('group.recipient.openItem')}</span>
+                            <ExternalLink className="h-3 w-3" />
+                          </a>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             ) : (
               <p className="text-xs text-slate-400">{t('group.recipient.emptyWishlist')}</p>
@@ -1246,40 +1642,76 @@ export function GroupPage() {
               </button>
             </div>
 
+            {aiIdeasError && (
+              <div
+                role="alert"
+                className="rounded-2xl border border-festive-red/40 bg-festive-red/15 px-4 py-3 text-xs text-rose-200"
+              >
+                {aiIdeasError}
+              </div>
+            )}
+
             {aiIdeas.length > 0 && (
               <div className="grid gap-3 sm:grid-cols-2">
-                {aiIdeas.map((idea, idx) => (
-                  <div
-                    key={idx}
-                    className="rounded-2xl border border-festive-gold/25 bg-winter-950/60 p-3.5 space-y-1.5"
-                  >
-                    <p className="text-sm font-bold text-white">{idea.title}</p>
-                    <p className="text-xs font-semibold text-festive-gold">{idea.approxPrice}</p>
-                    <p className="text-xs text-slate-300">{idea.reason}</p>
-                    <div className="flex gap-3 pt-1 text-xs font-semibold">
-                      {isSafeHttpUrl(idea.kaspiSearchUrl) && (
-                        <a
-                          href={idea.kaspiSearchUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="text-rose-300 hover:underline"
-                        >
-                          {t('group.recipient.findOnKaspi')}
-                        </a>
-                      )}
-                      {isSafeHttpUrl(idea.wbSearchUrl) && (
-                        <a
-                          href={idea.wbSearchUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="text-purple-300 hover:underline"
-                        >
-                          {t('group.recipient.findOnWb')}
-                        </a>
-                      )}
+                {aiIdeas.map((idea, idx) => {
+                  const ozonUrl =
+                    idea.ozonSearchUrl ||
+                    `https://www.ozon.ru/search/?text=${encodeURIComponent(idea.title)}`;
+                  return (
+                    <div
+                      key={idx}
+                      className="rounded-2xl border border-festive-gold/25 bg-winter-950/60 p-3.5 space-y-1.5"
+                    >
+                      <p className="text-sm font-bold text-white">{idea.title}</p>
+                      <p className="text-xs font-semibold text-festive-gold">{idea.approxPrice}</p>
+                      <p className="text-xs text-slate-300">{idea.reason}</p>
+                      <div className="flex flex-wrap gap-3 pt-1 text-xs font-semibold">
+                        {isSafeHttpUrl(idea.kaspiSearchUrl) && (
+                          <a
+                            href={idea.kaspiSearchUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={(e) => {
+                              e.preventDefault();
+                              openExternalLink(idea.kaspiSearchUrl);
+                            }}
+                            className="text-rose-300 hover:underline"
+                          >
+                            {t('group.recipient.findOnKaspi')}
+                          </a>
+                        )}
+                        {isSafeHttpUrl(idea.wbSearchUrl) && (
+                          <a
+                            href={idea.wbSearchUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={(e) => {
+                              e.preventDefault();
+                              openExternalLink(idea.wbSearchUrl);
+                            }}
+                            className="text-purple-300 hover:underline"
+                          >
+                            {t('group.recipient.findOnWb')}
+                          </a>
+                        )}
+                        {isSafeHttpUrl(ozonUrl) && (
+                          <a
+                            href={ozonUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={(e) => {
+                              e.preventDefault();
+                              openExternalLink(ozonUrl);
+                            }}
+                            className="text-sky-300 hover:underline"
+                          >
+                            {t('group.ozonSearch', { defaultValue: 'Найти на Ozon →' })}
+                          </a>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>
@@ -1288,40 +1720,64 @@ export function GroupPage() {
 
       {/* TAB: 2-CHANNEL ANONYMOUS CHAT */}
       {tab === 'chat' && group.status !== 'OPEN' && (
-        <AnonymousChatTab
-          groupId={group.id}
-          initialChannel={initialChannelParam}
-          onUnreadChange={setChatUnread}
-        />
+        <div role="tabpanel">
+          <AnonymousChatTab
+            groupId={group.id}
+            initialChannel={initialChannelParam}
+            recipientName={assignment?.receiver.displayName}
+            onUnreadChange={setChatUnread}
+          />
+        </div>
       )}
 
       {/* TAB: REVEAL & THANK-YOU PHOTO */}
       {tab === 'reveal' && group.status !== 'OPEN' && (
-        <RevealTab
-          groupId={group.id}
-          status={group.status}
-          isOrganizer={group.isOrganizer}
-          onRevealed={loadGroup}
-        />
+        <div role="tabpanel">
+          <RevealTab
+            groupId={group.id}
+            status={group.status}
+            isOrganizer={group.isOrganizer}
+            onRevealed={loadGroup}
+          />
+        </div>
       )}
 
       {/* Edit Group Modal (Organizer, OPEN) */}
       {editOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
-          <div className="glass-card w-full max-w-md rounded-3xl p-6 max-h-[92dvh] overflow-y-auto">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !savingEdit) {
+              setEditOpen(false);
+            }
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby={editModalTitleId}
+            className="glass-card w-full max-w-md rounded-3xl p-6 max-h-[92dvh] overflow-y-auto"
+          >
             <div className="flex items-center justify-between">
-              <h2 className="text-lg font-extrabold text-white">{t('group.editModalTitle')}</h2>
+              <h2 id={editModalTitleId} className="text-lg font-extrabold text-white">
+                {t('group.editModalTitle')}
+              </h2>
               <button
                 type="button"
                 onClick={() => setEditOpen(false)}
-                className="rounded-lg p-1 text-slate-400 hover:bg-white/10 hover:text-white"
+                disabled={savingEdit}
+                aria-label={t('group.leaveCancel')}
+                className="rounded-lg p-1 text-slate-400 hover:bg-white/10 hover:text-white disabled:opacity-50"
               >
                 <X className="h-5 w-5" />
               </button>
             </div>
 
             {editError && (
-              <div className="mt-3 rounded-xl border border-festive-red/40 bg-festive-red/15 px-3 py-2 text-xs text-rose-200">
+              <div
+                role="alert"
+                className="mt-3 rounded-xl border border-festive-red/40 bg-festive-red/15 px-3 py-2 text-xs text-rose-200"
+              >
                 {editError}
               </div>
             )}
@@ -1353,6 +1809,7 @@ export function GroupPage() {
                     required
                     min={100}
                     max={10000000}
+                    step={1}
                     value={editBudget}
                     onChange={(e) => setEditBudget(e.target.value)}
                     className="w-full rounded-xl border border-white/15 bg-winter-950/70 px-3.5 py-2.5 text-sm text-white focus:border-festive-gold focus:outline-none"
@@ -1394,6 +1851,7 @@ export function GroupPage() {
                 <input
                   type="datetime-local"
                   required
+                  min={editDrawAt || undefined}
                   value={editEventDate}
                   onChange={(e) => setEditEventDate(e.target.value)}
                   className="w-full rounded-xl border border-white/15 bg-winter-950/70 px-3.5 py-2.5 text-sm text-white focus:border-festive-gold focus:outline-none"
@@ -1419,45 +1877,144 @@ export function GroupPage() {
                 <span>{t('group.editSave')}</span>
               </button>
             </form>
+
+            {/* Delete Group (Organizer, OPEN status only) */}
+            {group.isOrganizer && group.status === 'OPEN' && (
+              <div className="mt-5 border-t border-white/10 pt-4">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDeleteGroupError(null);
+                    setDeleteGroupConfirmOpen(true);
+                  }}
+                  className="flex w-full items-center justify-center gap-2 rounded-xl border border-festive-red/40 bg-festive-red/10 py-2.5 text-xs font-bold text-rose-200 transition hover:bg-festive-red/20"
+                >
+                  <Trash2 className="h-4 w-4" />
+                  <span>{t('group.deleteGroup', { defaultValue: 'Удалить группу' })}</span>
+                </button>
+              </div>
+            )}
           </div>
         </div>
       )}
 
-      {/* Leave Group Confirmation Modal (Non-organizer, OPEN) */}
-      {leaveConfirmOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
-          <div className="glass-card w-full max-w-sm rounded-3xl p-6">
-            <h3 className="text-lg font-bold text-white">{t('group.leaveConfirmTitle')}</h3>
-            <p className="mt-2 text-xs leading-relaxed text-slate-300">
-              {t('group.leaveConfirmBody', { title: group.title })}
-            </p>
+      {/* Confirm Run Draw Modal */}
+      <ConfirmModal
+        open={drawConfirmOpen}
+        loading={drawing}
+        title={t('group.confirmDrawTitle', { defaultValue: 'Провести жеребьёвку сейчас?' })}
+        description={t('group.confirmDrawDesc', {
+          defaultValue:
+            'Все участники получат своего получателя, а вступление новых участников и редактирование группы будут закрыты.',
+        })}
+        confirmLabel={t('group.confirmDrawAction', { defaultValue: 'Провести жеребьёвку' })}
+        cancelLabel={t('group.leaveCancel')}
+        onConfirm={handleRunDraw}
+        onCancel={() => {
+          if (!drawing) setDrawConfirmOpen(false);
+        }}
+      >
+        {offerMutualPairsRetry && (
+          <label className="flex items-center gap-2 rounded-xl border border-amber-400/35 bg-amber-500/10 p-2.5 text-xs text-amber-100 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={allowMutualPairs}
+              onChange={(e) => setAllowMutualPairs(e.target.checked)}
+              className="h-4 w-4 accent-festive-gold"
+            />
+            <span>
+              {t('group.allowMutualPairsOption', {
+                defaultValue: 'Разрешить взаимные пары (когда двое дарят друг другу)',
+              })}
+            </span>
+          </label>
+        )}
+      </ConfirmModal>
 
-            {leaveError && (
-              <div className="mt-3 rounded-xl border border-festive-red/40 bg-festive-red/15 px-3 py-2 text-xs text-rose-200">
-                {leaveError}
-              </div>
-            )}
+      {/* Confirm Remove Member Modal */}
+      <ConfirmModal
+        open={Boolean(memberToRemove)}
+        variant="danger"
+        loading={removingMember}
+        title={t('group.confirmRemoveMemberTitle', { defaultValue: 'Удалить участника?' })}
+        description={
+          memberToRemove
+            ? t('group.confirmRemoveMemberDesc', {
+                name: memberToRemove.displayName,
+                defaultValue:
+                  'Удалить {{name}} из группы? Он сможет присоединиться снова по коду до жеребьёвки.',
+              })
+            : undefined
+        }
+        confirmLabel={t('group.confirmRemoveMemberAction', { defaultValue: 'Удалить' })}
+        cancelLabel={t('group.leaveCancel')}
+        onConfirm={handleConfirmRemoveMember}
+        onCancel={() => {
+          if (!removingMember) setMemberToRemove(null);
+        }}
+      />
 
-            <div className="mt-5 flex justify-end gap-2">
-              <button
-                type="button"
-                disabled={leaving}
-                onClick={() => setLeaveConfirmOpen(false)}
-                className="rounded-xl border border-white/15 px-4 py-2 text-xs font-semibold text-slate-200 hover:bg-white/5"
-              >
-                {t('group.leaveCancel')}
-              </button>
-              <button
-                type="button"
-                disabled={leaving}
-                onClick={handleLeaveGroup}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-festive-red px-4 py-2 text-xs font-bold text-white hover:bg-rose-600 disabled:opacity-60"
-              >
-                {leaving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                <span>{t('group.leaveConfirmButton')}</span>
-              </button>
-            </div>
+      {/* Confirm Delete Group Modal */}
+      <ConfirmModal
+        open={deleteGroupConfirmOpen}
+        variant="danger"
+        loading={deletingGroup}
+        title={t('group.confirmDeleteGroupTitle', { defaultValue: 'Удалить группу навсегда?' })}
+        description={t('group.confirmDeleteGroupDesc', {
+          title: group.title,
+          defaultValue:
+            'Группа «{{title}}» и все её вишлисты будут удалены без возможности восстановления.',
+        })}
+        confirmLabel={t('group.confirmDeleteGroupAction', { defaultValue: 'Удалить группу' })}
+        cancelLabel={t('group.leaveCancel')}
+        onConfirm={handleDeleteGroup}
+        onCancel={() => {
+          if (!deletingGroup) setDeleteGroupConfirmOpen(false);
+        }}
+      >
+        {deleteGroupError && (
+          <div
+            role="alert"
+            className="rounded-xl border border-festive-red/40 bg-festive-red/15 px-3 py-2 text-xs text-rose-200"
+          >
+            {deleteGroupError}
           </div>
+        )}
+      </ConfirmModal>
+
+      {/* Confirm Leave Group Modal (Non-organizer, OPEN) */}
+      <ConfirmModal
+        open={leaveConfirmOpen}
+        variant="danger"
+        loading={leaving}
+        title={t('group.leaveConfirmTitle')}
+        description={t('group.leaveConfirmBody', { title: group.title })}
+        confirmLabel={t('group.leaveConfirmButton')}
+        cancelLabel={t('group.leaveCancel')}
+        onConfirm={handleLeaveGroup}
+        onCancel={() => {
+          if (!leaving) setLeaveConfirmOpen(false);
+        }}
+      >
+        {leaveError && (
+          <div
+            role="alert"
+            className="rounded-xl border border-festive-red/40 bg-festive-red/15 px-3 py-2 text-xs text-rose-200"
+          >
+            {leaveError}
+          </div>
+        )}
+      </ConfirmModal>
+
+      {/* Floating Copy Toast */}
+      {copyToast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-6 left-1/2 z-50 -translate-x-1/2 flex items-center gap-2 rounded-2xl border border-festive-gold/40 bg-winter-900/95 px-4 py-2.5 text-xs font-bold text-festive-gold shadow-2xl backdrop-blur-md"
+        >
+          <Check className="h-4 w-4 text-emerald-400" />
+          <span>{copyToast}</span>
         </div>
       )}
     </div>

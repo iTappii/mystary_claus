@@ -1,12 +1,38 @@
 import { z } from 'zod';
+import {
+  isSafeAvatarUrl,
+  CURRENCY_SYMBOLS,
+  formatMoney,
+  PRESET_AVATARS,
+  DELIVERY_PROVIDERS,
+  DELIVERY_PROVIDER_LABELS,
+  localizeDeliveryProvider,
+} from './constants.js';
 
-// --- Enums & Constants ---
+export {
+  CURRENCY_SYMBOLS,
+  formatMoney,
+  PRESET_AVATARS,
+  DELIVERY_PROVIDERS,
+  DELIVERY_PROVIDER_LABELS,
+  localizeDeliveryProvider,
+  isSafeAvatarUrl,
+};
+export type {
+  Currency,
+  GroupStatus,
+  DeliveryStatus,
+  SenderRole,
+  Locale,
+  ChatChannel,
+  DeliveryProviderValue,
+} from './constants.js';
+
+// --- Enums ---
 
 export const CurrencyEnum = z.enum(['KZT', 'RUB', 'USD']);
-export type Currency = z.infer<typeof CurrencyEnum>;
 
 export const GroupStatusEnum = z.enum(['OPEN', 'DRAWN', 'REVEALED']);
-export type GroupStatus = z.infer<typeof GroupStatusEnum>;
 
 export const DeliveryStatusEnum = z.enum([
   'NONE',
@@ -15,51 +41,22 @@ export const DeliveryStatusEnum = z.enum([
   'READY_FOR_PICKUP',
   'DELIVERED',
 ]);
-export type DeliveryStatus = z.infer<typeof DeliveryStatusEnum>;
 
 export const SenderRoleEnum = z.enum(['GIVER', 'RECEIVER']);
-export type SenderRole = z.infer<typeof SenderRoleEnum>;
 
 export const LocaleEnum = z.enum(['ru', 'kk', 'en']);
-export type Locale = z.infer<typeof LocaleEnum>;
 
 export const ChatChannelEnum = z.enum(['recipient', 'santa']);
-export type ChatChannel = z.infer<typeof ChatChannelEnum>;
 
-export const CURRENCY_SYMBOLS: Record<Currency, string> = {
-  KZT: '₸',
-  RUB: '₽',
-  USD: '$',
-};
+const AvatarUrlSchema = z
+  .string()
+  .trim()
+  .max(500)
+  .refine(isSafeAvatarUrl, {
+    message: 'Avatar must be an emoji, /uploads/ path, or http(s) URL',
+  });
 
-export function formatMoney(amount: number, currency: Currency): string {
-  const formatted = new Intl.NumberFormat('ru-RU').format(amount);
-  return `${formatted} ${CURRENCY_SYMBOLS[currency]}`;
-}
-
-export const PRESET_AVATARS = [
-  '🎅',
-  '🤶',
-  '🦌',
-  '⛄',
-  '🎄',
-  '🎁',
-  '❄️',
-  '🦊',
-  '🐻‍❄️',
-  '🦉',
-  '🐧',
-  '✨',
-] as const;
-
-export const DELIVERY_PROVIDERS = [
-  'Kaspi Postomat',
-  'Wildberries',
-  'Ozon',
-  'СДЭК',
-  'Казпочта',
-  'Другое',
-] as const;
+const IsoDateTimeSchema = z.string().datetime({ offset: true });
 
 // --- Auth & Profile Schemas ---
 
@@ -67,7 +64,7 @@ export const RegisterSchema = z.object({
   email: z.string().trim().email('Invalid email'),
   password: z.string().min(6, 'Password must be at least 6 characters').max(128),
   displayName: z.string().trim().min(2, 'Name must be at least 2 characters').max(60),
-  avatarUrl: z.string().max(500).optional(),
+  avatarUrl: AvatarUrlSchema.optional(),
   locale: LocaleEnum.optional(),
 });
 
@@ -78,7 +75,7 @@ export const LoginSchema = z.object({
 
 export const UpdateProfileSchema = z.object({
   displayName: z.string().trim().min(2).max(60).optional(),
-  avatarUrl: z.string().max(500).nullable().optional(),
+  avatarUrl: AvatarUrlSchema.nullable().optional(),
   locale: LocaleEnum.optional(),
 });
 
@@ -89,8 +86,8 @@ export const CreateGroupSchema = z
     title: z.string().trim().min(2).max(80),
     budgetAmount: z.coerce.number().int().min(100).max(10_000_000),
     currency: CurrencyEnum.default('KZT'),
-    drawAt: z.string().datetime(),
-    eventDate: z.string().datetime(),
+    drawAt: IsoDateTimeSchema,
+    eventDate: IsoDateTimeSchema,
     allowAnonymousDelivery: z.boolean().default(true),
   })
   .refine((data) => new Date(data.eventDate) >= new Date(data.drawAt), {
@@ -103,8 +100,8 @@ export const UpdateGroupSchema = z
     title: z.string().trim().min(2).max(80).optional(),
     budgetAmount: z.coerce.number().int().min(100).max(10_000_000).optional(),
     currency: CurrencyEnum.optional(),
-    drawAt: z.string().datetime().optional(),
-    eventDate: z.string().datetime().optional(),
+    drawAt: IsoDateTimeSchema.optional(),
+    eventDate: IsoDateTimeSchema.optional(),
     allowAnonymousDelivery: z.boolean().optional(),
   })
   .refine(
@@ -123,6 +120,12 @@ export const UpdateGroupSchema = z
 export const JoinGroupSchema = z.object({
   inviteCode: z.string().trim().min(4).max(20),
 });
+
+export const TriggerDrawSchema = z
+  .object({
+    avoidMutualPairs: z.boolean().optional().default(true),
+  })
+  .optional();
 
 export const CreateExclusionSchema = z
   .object({
@@ -175,6 +178,16 @@ export const CreateWishlistItemSchema = z.object({
   marketplace: z.string().max(40).nullable().optional(),
 });
 
+export const UpdateWishlistItemSchema = z.object({
+  title: z.string().trim().min(1).max(200).optional(),
+  comment: z.string().max(500).nullable().optional(),
+  url: HttpUrlSchema.nullable().optional().or(z.literal('')),
+  imageUrl: HttpUrlSchema.nullable().optional().or(z.literal('')),
+  price: z.coerce.number().int().min(0).max(50_000_000).nullable().optional(),
+  currency: CurrencyEnum.optional(),
+  marketplace: z.string().max(40).nullable().optional(),
+});
+
 export const ParseMarketplaceUrlSchema = z.object({
   url: HttpUrlSchema,
 });
@@ -204,7 +217,7 @@ export const ThankYouSchema = z.object({
     .refine(
       (val) => {
         if (val.startsWith('/uploads/')) {
-          return !val.includes('..');
+          return !val.includes('..') && !val.includes('\\');
         }
         try {
           return new URL(val).protocol === 'https:';

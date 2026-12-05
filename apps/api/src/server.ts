@@ -10,7 +10,13 @@ import { ZodError } from 'zod';
 import { env } from './config/env.js';
 import { prisma } from './lib/prisma.js';
 import { AppError } from './lib/errors.js';
-import { initSocket } from './lib/socket.js';
+import {
+  getAllowedOrigins,
+  registerCsrfProtection,
+  registerRateLimiter,
+  registerSecurityHeaders,
+} from './lib/security.js';
+import { closeSocket, initSocket } from './lib/socket.js';
 import { startTelegramBot, stopTelegramBot } from './bot/index.js';
 import { startScheduler, stopScheduler } from './jobs/scheduler.js';
 import { registerAuthRoutes } from './modules/auth/auth.routes.js';
@@ -22,6 +28,10 @@ import { registerAiRoutes } from './modules/ai/ai.routes.js';
 import { registerChatRoutes } from './modules/chat/chat.routes.js';
 import { registerDeliveryRoutes } from './modules/delivery/delivery.routes.js';
 import { registerNotificationRoutes } from './modules/notifications/notifications.routes.js';
+import {
+  closeMailer,
+  setNotificationLogger,
+} from './modules/notifications/notifications.service.js';
 import { registerRevealRoutes } from './modules/reveal/reveal.routes.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -34,20 +44,33 @@ export async function buildApp() {
   }
 
   const app = Fastify({
-    logger: env.NODE_ENV !== 'test',
+    trustProxy: true,
+    logger:
+      env.NODE_ENV === 'test'
+        ? false
+        : {
+            redact: ['req.headers.authorization', 'req.headers.cookie', 'body.password'],
+          },
   });
 
   await app.register(cors, {
-    origin: env.APP_PUBLIC_URL.split(',').map((s) => s.trim()),
+    origin: getAllowedOrigins(),
     credentials: true,
   });
 
   await app.register(cookie);
 
+  registerSecurityHeaders(app);
+  registerCsrfProtection(app);
+  registerRateLimiter(app);
+
   await app.register(multipart, {
     limits: {
       fileSize: 5 * 1024 * 1024, // 5 MB max for gift thank-you photos & avatars
       files: 1,
+      fields: 10,
+      fieldSize: 16 * 1024,
+      parts: 12,
     },
   });
 
@@ -77,6 +100,28 @@ export async function buildApp() {
       });
     }
 
+    const fastifyErr = error as { statusCode?: unknown; code?: unknown; message?: unknown };
+    if (
+      typeof fastifyErr.statusCode === 'number' &&
+      fastifyErr.statusCode >= 400 &&
+      fastifyErr.statusCode < 500
+    ) {
+      const code =
+        typeof fastifyErr.code === 'string' && fastifyErr.code.length > 0
+          ? fastifyErr.code
+          : 'REQUEST_ERROR';
+      const message =
+        typeof fastifyErr.message === 'string' && fastifyErr.message.length > 0
+          ? fastifyErr.message
+          : 'Bad request';
+      return reply.status(fastifyErr.statusCode).send({
+        error: {
+          code,
+          message,
+        },
+      });
+    }
+
     app.log.error(error);
     return reply.status(500).send({
       error: {
@@ -85,6 +130,12 @@ export async function buildApp() {
       },
     });
   });
+
+  app.get('/api/live', async () => ({
+    ok: true,
+    status: 'alive',
+    timestamp: new Date().toISOString(),
+  }));
 
   app.get('/api/health', async (_request, reply) => {
     try {
@@ -122,6 +173,7 @@ export async function buildApp() {
 async function start() {
   const app = await buildApp();
   await app.ready();
+  setNotificationLogger(app.log);
 
   initSocket(app.server);
 
@@ -133,17 +185,44 @@ async function start() {
   await startTelegramBot();
   startScheduler();
 
-  const shutdown = async () => {
-    app.log.info('Shutting down Mystery Claus API...');
-    stopScheduler();
-    await stopTelegramBot();
-    await app.close();
-    await prisma.$disconnect();
-    process.exit(0);
+  let shuttingDown = false;
+  const shutdown = async (reason: string, exitCode = 0) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+
+    const forceExitTimer = setTimeout(() => {
+      console.error(`Forced exit after shutdown timeout (${reason})`);
+      process.exit(exitCode || 1);
+    }, 10_000);
+    forceExitTimer.unref();
+
+    app.log.info({ reason }, 'Shutting down Mystery Claus API...');
+    try {
+      await stopScheduler();
+      await stopTelegramBot();
+      await closeSocket();
+      closeMailer();
+      await app.close();
+      await prisma.$disconnect();
+    } catch (err) {
+      app.log.error(err, 'Error during graceful shutdown');
+      clearTimeout(forceExitTimer);
+      process.exit(1);
+    }
+
+    clearTimeout(forceExitTimer);
+    process.exit(exitCode);
   };
 
-  process.on('SIGINT', () => void shutdown());
-  process.on('SIGTERM', () => void shutdown());
+  process.on('SIGINT', () => void shutdown('SIGINT', 0));
+  process.on('SIGTERM', () => void shutdown('SIGTERM', 0));
+  process.on('unhandledRejection', (reason) => {
+    app.log.error({ err: reason }, 'Unhandled promise rejection');
+  });
+  process.on('uncaughtException', (err) => {
+    app.log.fatal({ err }, 'Uncaught exception');
+    void shutdown('uncaughtException', 1);
+  });
 }
 
 const isDirectRun =

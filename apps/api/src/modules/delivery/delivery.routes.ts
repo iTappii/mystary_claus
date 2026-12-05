@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { UpdateDeliverySchema } from '@mystery-claus/shared';
 import { prisma } from '../../lib/prisma.js';
 import { AppError } from '../../lib/errors.js';
+import { getDeliveryStatusLabel, tBackend } from '../../lib/i18n.js';
 import { requireAuth } from '../auth/auth.middleware.js';
 import { notifyUser } from '../notifications/notifications.service.js';
 
@@ -33,6 +34,14 @@ export async function registerDeliveryRoutes(app: FastifyInstance): Promise<void
       if (!assignment) throw new AppError(400, 'NOT_DRAWN', 'Draw has not happened yet');
 
       const nextValue = body.value ?? !assignment.giftBought;
+      if (assignment.giftReceived && !nextValue) {
+        throw new AppError(
+          400,
+          'ALREADY_RECEIVED',
+          'Cannot unset gift bought status after the recipient confirmed receipt',
+        );
+      }
+
       const updated = await prisma.assignment.update({
         where: { id: assignment.id },
         data: {
@@ -42,11 +51,14 @@ export async function registerDeliveryRoutes(app: FastifyInstance): Promise<void
       });
 
       if (nextValue && !assignment.giftBought) {
-        await notifyUser(assignment.receiverMember.userId, {
+        const groupTitle = myMember.group.title;
+        void notifyUser(assignment.receiverMember.userId, (locale) => ({
           type: 'GIFT_BOUGHT',
-          title: 'Твой Тайный Санта уже купил подарок! 🎁',
-          body: `В группе «${myMember.group.title}» подарок для тебя уже готов!`,
+          title: tBackend(locale, 'notif.giftBought.title'),
+          body: tBackend(locale, 'notif.giftBought.body', { groupTitle }),
           linkUrl: `/groups/${groupId}`,
+        })).catch((err) => {
+          app.log.warn({ err, groupId }, '[Delivery] Failed to send GIFT_BOUGHT notification');
         });
       }
 
@@ -72,11 +84,35 @@ export async function registerDeliveryRoutes(app: FastifyInstance): Promise<void
       });
       if (!myMember) throw new AppError(403, 'FORBIDDEN', 'Not a member of this group');
 
+      if (!myMember.group.allowAnonymousDelivery) {
+        throw new AppError(
+          400,
+          'DELIVERY_DISABLED',
+          'Anonymous delivery is disabled for this group',
+        );
+      }
+
       const assignment = await prisma.assignment.findUnique({
         where: { giverMemberId: myMember.id },
         include: { receiverMember: { select: { userId: true } } },
       });
       if (!assignment) throw new AppError(400, 'NOT_DRAWN', 'Draw has not happened yet');
+
+      if (assignment.giftReceived) {
+        throw new AppError(
+          400,
+          'ALREADY_RECEIVED',
+          'Cannot modify delivery status after the recipient confirmed receipt',
+        );
+      }
+
+      if (body.deliveryStatus === 'DELIVERED') {
+        throw new AppError(
+          400,
+          'INVALID_DELIVERY_TRANSITION',
+          'Only the recipient can mark the gift as delivered by confirming receipt',
+        );
+      }
 
       const updated = await prisma.assignment.update({
         where: { id: assignment.id },
@@ -93,19 +129,26 @@ export async function registerDeliveryRoutes(app: FastifyInstance): Promise<void
       });
 
       if (body.deliveryStatus !== 'NONE') {
-        const statusLabels: Record<string, string> = {
-          PREPARING: 'Санта готовит посылку к отправке',
-          SHIPPED: 'Твой подарок уже в пути в ПВЗ!',
-          READY_FOR_PICKUP: 'Подарок прибыл в ПВЗ — можно забирать!',
-          DELIVERED: 'Доставка завершена',
-        };
-        const codeText = body.trackingCode ? ` Код / трек: ${body.trackingCode}` : '';
+        const groupTitle = myMember.group.title;
+        const status = body.deliveryStatus;
+        const trackingCode = body.trackingCode;
 
-        await notifyUser(assignment.receiverMember.userId, {
-          type: 'DELIVERY_UPDATED',
-          title: `Обновление доставки в «${myMember.group.title}» 📦`,
-          body: `${statusLabels[body.deliveryStatus] || 'Статус доставки обновлён'}.${codeText}`,
-          linkUrl: `/groups/${groupId}`,
+        void notifyUser(assignment.receiverMember.userId, (locale) => {
+          const statusText = getDeliveryStatusLabel(locale, status);
+          const trackingSuffix = trackingCode
+            ? tBackend(locale, 'notif.deliveryUpdated.trackingSuffix', { trackingCode })
+            : '';
+          return {
+            type: 'DELIVERY_UPDATED',
+            title: tBackend(locale, 'notif.deliveryUpdated.title', { groupTitle }),
+            body: tBackend(locale, 'notif.deliveryUpdated.body', {
+              statusText,
+              trackingSuffix,
+            }),
+            linkUrl: `/groups/${groupId}`,
+          };
+        }).catch((err) => {
+          app.log.warn({ err, groupId }, '[Delivery] Failed to send DELIVERY_UPDATED notification');
         });
       }
 
@@ -190,11 +233,14 @@ export async function registerDeliveryRoutes(app: FastifyInstance): Promise<void
       });
 
       if (nextValue && !assignment.giftReceived) {
-        await notifyUser(assignment.giverMember.userId, {
+        const groupTitle = myMember.group.title;
+        void notifyUser(assignment.giverMember.userId, (locale) => ({
           type: 'GIFT_RECEIVED',
-          title: 'Твой подарок получен! 🎉',
-          body: `Твой получатель в группе «${myMember.group.title}» отметил, что получил подарок!`,
+          title: tBackend(locale, 'notif.giftReceived.title'),
+          body: tBackend(locale, 'notif.giftReceived.body', { groupTitle }),
           linkUrl: `/groups/${groupId}`,
+        })).catch((err) => {
+          app.log.warn({ err, groupId }, '[Delivery] Failed to send GIFT_RECEIVED notification');
         });
       }
 

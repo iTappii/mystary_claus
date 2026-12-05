@@ -6,6 +6,7 @@ import type { FastifyInstance } from 'fastify';
 import { ThankYouSchema } from '@mystery-claus/shared';
 import { prisma } from '../../lib/prisma.js';
 import { AppError } from '../../lib/errors.js';
+import { tBackend } from '../../lib/i18n.js';
 import { requireAuth } from '../auth/auth.middleware.js';
 import { notifyUser } from '../notifications/notifications.service.js';
 
@@ -52,6 +53,60 @@ function hasValidImageMagicBytes(buf: Buffer, mime: string): boolean {
   }
 }
 
+async function deleteLocalUploadIfSafe(urlPath: string | null): Promise<void> {
+  if (!urlPath || !urlPath.startsWith('/uploads/')) return;
+  const relativePath = urlPath.slice('/uploads/'.length);
+  if (!relativePath || relativePath.includes('..') || relativePath.includes('\\')) return;
+  const resolved = path.resolve(uploadsDir, relativePath);
+  if (!resolved.startsWith(`${uploadsDir}${path.sep}`)) return;
+  await fs.promises.unlink(resolved).catch(() => {});
+}
+
+/**
+ * Orders assignments into contiguous circular chains (giverMemberId -> receiverMemberId),
+ * starting with the current user's chain if present, and cleanly handling multiple disjoint cycles.
+ */
+function orderAssignmentsIntoChains<
+  T extends {
+    id: string;
+    giverMemberId: string;
+    receiverMemberId: string;
+    giverMember: { user: { id: string } };
+  },
+>(assignments: T[], preferredUserId: string): T[] {
+  if (assignments.length <= 1) return assignments;
+
+  const byGiver = new Map<string, T>();
+  for (const a of assignments) {
+    byGiver.set(a.giverMemberId, a);
+  }
+
+  const visited = new Set<string>();
+  const ordered: T[] = [];
+
+  const traverseFrom = (start: T) => {
+    let curr: T | undefined = start;
+    while (curr && !visited.has(curr.id)) {
+      visited.add(curr.id);
+      ordered.push(curr);
+      curr = byGiver.get(curr.receiverMemberId);
+    }
+  };
+
+  const myStart = assignments.find((a) => a.giverMember.user.id === preferredUserId);
+  if (myStart) {
+    traverseFrom(myStart);
+  }
+
+  for (const a of assignments) {
+    if (!visited.has(a.id)) {
+      traverseFrom(a);
+    }
+  }
+
+  return ordered;
+}
+
 export async function registerRevealRoutes(app: FastifyInstance): Promise<void> {
   // Organizer triggers reveal on event day (or anytime for group celebration)
   app.post<{ Params: { id: string } }>(
@@ -74,22 +129,25 @@ export async function registerRevealRoutes(app: FastifyInstance): Promise<void> 
         throw new AppError(400, 'NOT_DRAWN', 'Сначала нужно провести жеребьёвку');
       }
 
-      if (group.status !== 'REVEALED') {
-        await prisma.group.update({
-          where: { id: groupId },
+      if (group.status === 'DRAWN') {
+        const claimed = await prisma.group.updateMany({
+          where: { id: groupId, status: 'DRAWN' },
           data: { status: 'REVEALED' },
         });
 
-        await Promise.allSettled(
-          group.members.map((m) =>
-            notifyUser(m.userId, {
-              type: 'REVEAL_AVAILABLE',
-              title: `Раскрытие в «${group.title}» открыто! ✨`,
-              body: 'Нажми, чтобы узнать, кто был твоим Тайным Сантой, и оставить благодарность с фото подарка!',
-              linkUrl: `/groups/${groupId}?tab=reveal`,
-            }),
-          ),
-        );
+        if (claimed.count === 1) {
+          const groupTitle = group.title;
+          void Promise.allSettled(
+            group.members.map((m) =>
+              notifyUser(m.userId, (locale) => ({
+                type: 'REVEAL_AVAILABLE',
+                title: tBackend(locale, 'notif.revealAvailable.title', { groupTitle }),
+                body: tBackend(locale, 'notif.revealAvailable.body'),
+                linkUrl: `/groups/${groupId}?tab=reveal`,
+              })),
+            ),
+          );
+        }
       }
 
       return { status: 'REVEALED' as const };
@@ -129,7 +187,9 @@ export async function registerRevealRoutes(app: FastifyInstance): Promise<void> 
         throw new AppError(403, 'NOT_REVEALED', 'Раскрытие ещё не открыто');
       }
 
-      const pairs = group.assignments.map((a) => ({
+      const orderedAssignments = orderAssignmentsIntoChains(group.assignments, userId);
+
+      const pairs = orderedAssignments.map((a) => ({
         id: a.id,
         giver: {
           displayName: a.giverMember.user.displayName,
@@ -180,16 +240,17 @@ export async function registerRevealRoutes(app: FastifyInstance): Promise<void> 
       });
       if (!assignment) throw new AppError(400, 'NOT_DRAWN', 'Draw has not happened yet');
 
+      const oldPhotoUrl = assignment.thankYouPhotoUrl;
       let thankYouText = '';
       let thankYouPhotoUrl: string | null = assignment.thankYouPhotoUrl;
+      let uploadedFilePath: string | null = null;
 
-      if (request.isMultipart()) {
-        if (!fs.existsSync(uploadsDir)) {
-          fs.mkdirSync(uploadsDir, { recursive: true });
-        }
+      try {
+        if (request.isMultipart()) {
+          if (!fs.existsSync(uploadsDir)) {
+            fs.mkdirSync(uploadsDir, { recursive: true });
+          }
 
-        let uploadedFilePath: string | null = null;
-        try {
           for await (const part of request.parts()) {
             if (part.type === 'field' && part.fieldname === 'thankYouText') {
               thankYouText = String(part.value || '').trim();
@@ -238,41 +299,59 @@ export async function registerRevealRoutes(app: FastifyInstance): Promise<void> 
               'Текст благодарности слишком длинный (максимум 1500 символов)',
             );
           }
-        } catch (err) {
-          if (uploadedFilePath) {
-            await fs.promises.unlink(uploadedFilePath).catch(() => {});
+        } else {
+          const parsed = ThankYouSchema.parse(request.body);
+          thankYouText = parsed.thankYouText;
+          if (parsed.thankYouPhotoUrl !== undefined) {
+            thankYouPhotoUrl = parsed.thankYouPhotoUrl;
           }
-          throw err;
         }
-      } else {
-        const parsed = ThankYouSchema.parse(request.body);
-        thankYouText = parsed.thankYouText;
-        if (parsed.thankYouPhotoUrl !== undefined) {
-          thankYouPhotoUrl = parsed.thankYouPhotoUrl;
+
+        const updated = await prisma.assignment.update({
+          where: { id: assignment.id },
+          data: {
+            thankYouText,
+            thankYouPhotoUrl,
+            giftReceived: true,
+            giftReceivedAt: assignment.giftReceivedAt ?? new Date(),
+            ...(assignment.deliveryStatus !== 'NONE' ? { deliveryStatus: 'DELIVERED' } : {}),
+          },
+        });
+
+        // Clean up old local photo if it was replaced or cleared
+        if (oldPhotoUrl && oldPhotoUrl !== thankYouPhotoUrl) {
+          await deleteLocalUploadIfSafe(oldPhotoUrl);
         }
+
+        const groupTitle = myMember.group.title;
+        const preview = thankYouText.slice(0, 90);
+        const linkUrl =
+          myMember.group.status === 'REVEALED'
+            ? `/groups/${groupId}?tab=reveal`
+            : `/groups/${groupId}?tab=recipient`;
+
+        void notifyUser(assignment.giverMember.userId, (locale) => ({
+          type: 'THANK_YOU_RECEIVED',
+          title: tBackend(locale, 'notif.thankYouReceived.title'),
+          body: tBackend(locale, 'notif.thankYouReceived.body', {
+            groupTitle,
+            preview,
+          }),
+          linkUrl,
+        })).catch((err) => {
+          app.log.warn({ err, groupId }, '[Reveal] Failed to send THANK_YOU_RECEIVED notification');
+        });
+
+        return {
+          thankYouText: updated.thankYouText,
+          thankYouPhotoUrl: updated.thankYouPhotoUrl,
+        };
+      } catch (err) {
+        if (uploadedFilePath) {
+          await fs.promises.unlink(uploadedFilePath).catch(() => {});
+        }
+        throw err;
       }
-
-      const updated = await prisma.assignment.update({
-        where: { id: assignment.id },
-        data: {
-          thankYouText,
-          thankYouPhotoUrl,
-          giftReceived: true,
-          giftReceivedAt: assignment.giftReceivedAt ?? new Date(),
-        },
-      });
-
-      await notifyUser(assignment.giverMember.userId, {
-        type: 'THANK_YOU_RECEIVED',
-        title: `Тебе прислали благодарность за подарок! 💝`,
-        body: `В группе «${myMember.group.title}»: «${thankYouText.slice(0, 90)}»`,
-        linkUrl: `/groups/${groupId}?tab=reveal`,
-      });
-
-      return {
-        thankYouText: updated.thankYouText,
-        thankYouPhotoUrl: updated.thankYouPhotoUrl,
-      };
     },
   );
 }

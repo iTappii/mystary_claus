@@ -6,9 +6,13 @@ import {
   useEffect,
   useState,
 } from 'react';
-import { apiRequest, setStoredToken } from '../lib/api';
-import { setLocale } from '../lib/i18n';
-import { getTelegramInitData, isTelegramMiniApp } from '../lib/telegram';
+import { ApiError, apiRequest, setStoredToken } from '../lib/api';
+import { hasSavedLocale, setLocale } from '../lib/i18n';
+import {
+  getTelegramInitData,
+  getTelegramLanguage,
+  isTelegramWebApp,
+} from '../lib/telegram';
 
 export interface AuthUser {
   id: string;
@@ -29,6 +33,8 @@ interface AuthResponse {
 interface AuthContextValue {
   user: AuthUser | null;
   loading: boolean;
+  tmaAuthError: string | null;
+  retryTmaAuth: () => Promise<void>;
   setSession: (token: string, user: AuthUser) => void;
   refreshUser: () => Promise<void>;
   loginWithEmail: (email: string, password: string) => Promise<void>;
@@ -53,6 +59,7 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [loading, setLoading] = useState(true);
+  const [tmaAuthError, setTmaAuthError] = useState<string | null>(null);
 
   const applyUser = useCallback((u: AuthUser | null) => {
     setUser(u);
@@ -63,6 +70,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const setSession = useCallback(
     (token: string, u: AuthUser) => {
+      setTmaAuthError(null);
       setStoredToken(token);
       applyUser(u);
     },
@@ -79,36 +87,90 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [applyUser]);
 
+  const authenticateViaTma = useCallback(async (): Promise<AuthResponse> => {
+    const initData = getTelegramInitData();
+    if (!initData) {
+      throw new Error('Telegram initData is missing');
+    }
+    return apiRequest<AuthResponse>('/api/auth/telegram/webapp', {
+      method: 'POST',
+      body: JSON.stringify({ initData }),
+    });
+  }, []);
+
+  const retryTmaAuth = useCallback(async () => {
+    if (!isTelegramWebApp()) {
+      setTmaAuthError(null);
+      return;
+    }
+
+    setLoading(true);
+    setTmaAuthError(null);
+    try {
+      const res = await authenticateViaTma();
+      setSession(res.token, res.user);
+    } catch (err) {
+      const msg =
+        err instanceof ApiError
+          ? err.message
+          : err instanceof Error && err.message
+            ? err.message
+            : 'TMA_AUTH_FAILED';
+      setTmaAuthError(msg);
+    } finally {
+      setLoading(false);
+    }
+  }, [authenticateViaTma, setSession]);
+
   useEffect(() => {
     let active = true;
 
+    // Pre-sync Telegram client language before auth completes if user hasn't picked a locale
+    if (isTelegramWebApp() && !hasSavedLocale()) {
+      const tgLang = getTelegramLanguage();
+      if (tgLang) {
+        setLocale(tgLang, { persist: false });
+      }
+    }
+
     async function bootstrap() {
+      let pendingTmaError: string | null = null;
+
       try {
         // If running inside Telegram Mini App, try seamless TMA auth first
-        if (isTelegramMiniApp()) {
+        if (isTelegramWebApp()) {
           const initData = getTelegramInitData();
           if (initData) {
             try {
-              const res = await apiRequest<AuthResponse>('/api/auth/telegram/webapp', {
-                method: 'POST',
-                body: JSON.stringify({ initData }),
-              });
+              const res = await authenticateViaTma();
               if (active) {
                 setSession(res.token, res.user);
                 return;
               }
-            } catch {
+            } catch (err) {
+              pendingTmaError =
+                err instanceof ApiError
+                  ? err.message
+                  : err instanceof Error && err.message
+                    ? err.message
+                    : 'TMA_AUTH_FAILED';
               // Fall back to existing cookie/token if TMA auth fails
             }
           }
         }
 
         const data = await apiRequest<{ user: AuthUser }>('/api/me');
-        if (active) applyUser(data.user);
+        if (active) {
+          setTmaAuthError(null);
+          applyUser(data.user);
+        }
       } catch {
         if (active) {
           setStoredToken(null);
           setUser(null);
+          if (pendingTmaError) {
+            setTmaAuthError(pendingTmaError);
+          }
         }
       } finally {
         if (active) setLoading(false);
@@ -119,7 +181,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => {
       active = false;
     };
-  }, [applyUser, setSession]);
+  }, [applyUser, authenticateViaTma, setSession]);
 
   const loginWithEmail = useCallback(
     async (email: string, password: string) => {
@@ -166,12 +228,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const logout = useCallback(async () => {
     await apiRequest('/api/auth/logout', { method: 'POST' }).catch(() => {});
+    setTmaAuthError(null);
     setStoredToken(null);
     setUser(null);
   }, []);
 
   const deleteAccount = useCallback(async () => {
     await apiRequest('/api/me', { method: 'DELETE' });
+    setTmaAuthError(null);
     setStoredToken(null);
     setUser(null);
   }, []);
@@ -181,6 +245,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       value={{
         user,
         loading,
+        tmaAuthError,
+        retryTmaAuth,
         setSession,
         refreshUser,
         loginWithEmail,

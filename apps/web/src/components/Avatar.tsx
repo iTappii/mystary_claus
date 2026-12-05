@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { resolveAssetUrl } from '../lib/api';
 
 interface AvatarProps {
@@ -23,21 +24,38 @@ export function Avatar({ avatarUrl, name, size = 'md', className = '' }: AvatarP
         resolvedUrl.startsWith('/')),
   );
 
-  if (isImageUrl && resolvedUrl) {
+  const [imgFailed, setImgFailed] = useState(false);
+
+  useEffect(() => {
+    setImgFailed(false);
+  }, [resolvedUrl]);
+
+  if (isImageUrl && resolvedUrl && !imgFailed) {
     return (
       <img
         src={resolvedUrl}
-        alt={name || 'Avatar'}
-        className={`${SIZE_CLASSES[size]} rounded-full object-cover border border-festive-gold/30 bg-winter-800 ${className}`}
+        alt={name?.trim() || ''}
+        loading="lazy"
+        decoding="async"
+        onError={() => setImgFailed(true)}
+        className={`${SIZE_CLASSES[size]} shrink-0 rounded-full object-cover border border-festive-gold/30 bg-winter-800 ${className}`}
       />
     );
   }
 
+  const fallbackSymbol =
+    !isImageUrl && avatarUrl && avatarUrl.trim().length > 0
+      ? avatarUrl
+      : name && name.trim().length > 0
+        ? name.trim().slice(0, 1).toUpperCase()
+        : '🎅';
+
   return (
     <div
+      aria-label={name?.trim() || undefined}
       className={`${SIZE_CLASSES[size]} flex shrink-0 items-center justify-center rounded-full border border-festive-gold/30 bg-gradient-to-br from-winter-700 to-winter-900 select-none ${className}`}
     >
-      <span>{avatarUrl || (name ? name.slice(0, 1).toUpperCase() : '🎅')}</span>
+      <span aria-hidden="true">{fallbackSymbol}</span>
     </div>
   );
 }

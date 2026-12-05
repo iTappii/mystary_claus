@@ -5,6 +5,20 @@ import type { User } from '@prisma/client';
 import { env } from '../../config/env.js';
 
 export const SESSION_COOKIE_NAME = 'mc_token';
+export const JWT_ISSUER = 'mystery-claus-api';
+export const JWT_AUDIENCE = 'mystery-claus-web';
+
+/**
+ * Valid cost-10 bcrypt hash used during login when no account exists,
+ * preventing timing-based email enumeration.
+ */
+export const DUMMY_BCRYPT_HASH =
+  '$2a$10$QN8xBLbTWkYfKgJT1.xhgeqM71iZqIAch1sIAQaOhH293Ym3vFRk.';
+
+export interface SessionTokenPayload {
+  sub: string;
+  tv?: number;
+}
 
 export interface SafeUserDto {
   id: string;
@@ -30,12 +44,36 @@ export function serializeUser(user: User): SafeUserDto {
   };
 }
 
-export function signSessionToken(userId: string): string {
-  return jwt.sign({ sub: userId }, env.JWT_SECRET, { expiresIn: '14d' });
+export function signSessionToken(userId: string, tokenVersion = 0): string {
+  return jwt.sign({ sub: userId, tv: tokenVersion }, env.JWT_SECRET, {
+    algorithm: 'HS256',
+    issuer: JWT_ISSUER,
+    audience: JWT_AUDIENCE,
+    expiresIn: '14d',
+  });
 }
 
-export function verifySessionToken(token: string): { sub: string } {
-  return jwt.verify(token, env.JWT_SECRET) as { sub: string };
+export function verifySessionToken(token: string): SessionTokenPayload {
+  const decoded = jwt.verify(token, env.JWT_SECRET, {
+    algorithms: ['HS256'],
+    issuer: JWT_ISSUER,
+    audience: JWT_AUDIENCE,
+  });
+
+  if (typeof decoded !== 'object' || decoded === null || typeof decoded.sub !== 'string') {
+    throw new Error('Invalid session token payload');
+  }
+
+  const rawTv = (decoded as { tv?: unknown }).tv;
+  const tv = typeof rawTv === 'number' && Number.isInteger(rawTv) ? rawTv : undefined;
+  return tv === undefined ? { sub: decoded.sub } : { sub: decoded.sub, tv };
+}
+
+export function isTokenVersionValid(
+  userTokenVersion: number,
+  payload: SessionTokenPayload,
+): boolean {
+  return userTokenVersion === (payload.tv ?? 0);
 }
 
 export function setSessionCookie(reply: FastifyReply, token: string): void {

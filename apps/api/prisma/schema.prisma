@@ -78,6 +78,8 @@ model Group {
   allowAnonymousDelivery Boolean     @default(true)
   status                 GroupStatus @default(OPEN)
   guessAttemptsLimit     Int         @default(3)
+  guessUnlockDelayHours  Int         @default(48)
+  guessCooldownHours     Int         @default(48)
   reminder3dSent         Boolean     @default(false)
   reminder1dSent         Boolean     @default(false)
   drawFailureNotifiedAt  DateTime?

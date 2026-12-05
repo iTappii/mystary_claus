@@ -55,6 +55,51 @@ function computeAutoClueText(
   return null;
 }
 
+const HOUR_MS = 60 * 60 * 1000;
+
+function computeGuessWindow(params: {
+  status: string;
+  hasSolved: boolean;
+  attemptsRemaining: number;
+  drawCreatedAt: Date | null;
+  lastGuessAt: Date | null;
+  unlockDelayHours: number;
+  cooldownHours: number;
+}): {
+  canGuessNow: boolean;
+  guessLockReason: 'INITIAL_LOCK' | 'COOLDOWN' | null;
+  nextGuessAt: string | null;
+} {
+  if (params.status !== 'DRAWN' || params.hasSolved || params.attemptsRemaining <= 0) {
+    return { canGuessNow: false, guessLockReason: null, nextGuessAt: null };
+  }
+
+  const nowMs = Date.now();
+  if (params.drawCreatedAt && params.unlockDelayHours > 0) {
+    const firstUnlockMs = params.drawCreatedAt.getTime() + params.unlockDelayHours * HOUR_MS;
+    if (nowMs < firstUnlockMs) {
+      return {
+        canGuessNow: false,
+        guessLockReason: 'INITIAL_LOCK',
+        nextGuessAt: new Date(firstUnlockMs).toISOString(),
+      };
+    }
+  }
+
+  if (params.lastGuessAt && params.cooldownHours > 0) {
+    const nextReadyMs = params.lastGuessAt.getTime() + params.cooldownHours * HOUR_MS;
+    if (nowMs < nextReadyMs) {
+      return {
+        canGuessNow: false,
+        guessLockReason: 'COOLDOWN',
+        nextGuessAt: new Date(nextReadyMs).toISOString(),
+      };
+    }
+  }
+
+  return { canGuessNow: true, guessLockReason: null, nextGuessAt: null };
+}
+
 export async function registerDetectiveRoutes(app: FastifyInstance): Promise<void> {
   // Get detective board state for current member (strict anonymity!)
   app.get<{ Params: { id: string } }>(
@@ -103,8 +148,13 @@ export async function registerDetectiveRoutes(app: FastifyInstance): Promise<voi
           status: group.status,
           isOrganizer,
           guessAttemptsLimit: group.guessAttemptsLimit,
+          guessUnlockDelayHours: group.guessUnlockDelayHours,
+          guessCooldownHours: group.guessCooldownHours,
           attemptsUsed: 0,
           attemptsRemaining: group.guessAttemptsLimit,
+          canGuessNow: false,
+          guessLockReason: null,
+          nextGuessAt: null,
           hasSolved: false,
           solvedSanta: null,
           rounds: group.detectiveRounds.map((r) => ({
@@ -177,6 +227,17 @@ export async function registerDetectiveRoutes(app: FastifyInstance): Promise<voi
       const attemptsRemaining = hasSolved
         ? 0
         : Math.max(0, group.guessAttemptsLimit - attemptsUsed);
+
+      const lastGuessAt = myGuesses.length > 0 ? myGuesses[myGuesses.length - 1].createdAt : null;
+      const guessWindow = computeGuessWindow({
+        status: group.status,
+        hasSolved,
+        attemptsRemaining,
+        drawCreatedAt: receivedAssignment?.createdAt ?? null,
+        lastGuessAt,
+        unlockDelayHours: group.guessUnlockDelayHours,
+        cooldownHours: group.guessCooldownHours,
+      });
 
       const solvedSanta =
         (hasSolved || group.status === 'REVEALED') && receivedAssignment
@@ -263,8 +324,13 @@ export async function registerDetectiveRoutes(app: FastifyInstance): Promise<voi
         status: group.status,
         isOrganizer,
         guessAttemptsLimit: group.guessAttemptsLimit,
+        guessUnlockDelayHours: group.guessUnlockDelayHours,
+        guessCooldownHours: group.guessCooldownHours,
         attemptsUsed,
         attemptsRemaining,
+        canGuessNow: guessWindow.canGuessNow,
+        guessLockReason: guessWindow.guessLockReason,
+        nextGuessAt: guessWindow.nextGuessAt,
         hasSolved,
         solvedSanta,
         rounds,
@@ -375,7 +441,7 @@ export async function registerDetectiveRoutes(app: FastifyInstance): Promise<voi
     },
   );
 
-  // Organizer adjusts guess attempts limit
+  // Organizer adjusts guess attempts limit & cooldown pacing
   app.patch<{ Params: { id: string } }>(
     '/api/groups/:id/detective/settings',
     { preHandler: [requireAuth] },
@@ -392,10 +458,24 @@ export async function registerDetectiveRoutes(app: FastifyInstance): Promise<voi
 
       const updated = await prisma.group.update({
         where: { id: groupId },
-        data: { guessAttemptsLimit: body.guessAttemptsLimit },
+        data: {
+          ...(body.guessAttemptsLimit !== undefined
+            ? { guessAttemptsLimit: body.guessAttemptsLimit }
+            : {}),
+          ...(body.guessUnlockDelayHours !== undefined
+            ? { guessUnlockDelayHours: body.guessUnlockDelayHours }
+            : {}),
+          ...(body.guessCooldownHours !== undefined
+            ? { guessCooldownHours: body.guessCooldownHours }
+            : {}),
+        },
       });
 
-      return { guessAttemptsLimit: updated.guessAttemptsLimit };
+      return {
+        guessAttemptsLimit: updated.guessAttemptsLimit,
+        guessUnlockDelayHours: updated.guessUnlockDelayHours,
+        guessCooldownHours: updated.guessCooldownHours,
+      };
     },
   );
 
@@ -514,6 +594,7 @@ export async function registerDetectiveRoutes(app: FastifyInstance): Promise<voi
         }),
         prisma.santaGuess.findMany({
           where: { groupId, guesserMemberId: myMember.id },
+          orderBy: { createdAt: 'asc' },
         }),
       ]);
 
@@ -531,6 +612,29 @@ export async function registerDetectiveRoutes(app: FastifyInstance): Promise<voi
 
       if (existingGuesses.length >= myMember.group.guessAttemptsLimit) {
         throw new AppError(400, 'VALIDATION_ERROR', 'No guess attempts remaining');
+      }
+
+      const lastGuessAt =
+        existingGuesses.length > 0 ? existingGuesses[existingGuesses.length - 1].createdAt : null;
+      const guessWindow = computeGuessWindow({
+        status: myMember.group.status,
+        hasSolved: false,
+        attemptsRemaining: myMember.group.guessAttemptsLimit - existingGuesses.length,
+        drawCreatedAt: receivedAssignment.createdAt,
+        lastGuessAt,
+        unlockDelayHours: myMember.group.guessUnlockDelayHours,
+        cooldownHours: myMember.group.guessCooldownHours,
+      });
+
+      if (!guessWindow.canGuessNow) {
+        throw new AppError(
+          400,
+          'GUESS_LOCKED',
+          guessWindow.guessLockReason === 'INITIAL_LOCK'
+            ? 'Первые пару дней после жеребьёвки угадывать нельзя — собирай улики!'
+            : 'Попытка на перезарядке — подожди пару дней до следующей попытки!',
+          { nextGuessAt: guessWindow.nextGuessAt, reason: guessWindow.guessLockReason },
+        );
       }
 
       const isCorrect = receivedAssignment.giverMemberId === guessedMemberId;

@@ -59,8 +59,13 @@ interface DetectiveStateDto {
   status: 'OPEN' | 'DRAWN' | 'REVEALED';
   isOrganizer: boolean;
   guessAttemptsLimit: number;
+  guessUnlockDelayHours: number;
+  guessCooldownHours: number;
   attemptsUsed: number;
   attemptsRemaining: number;
+  canGuessNow: boolean;
+  guessLockReason: 'INITIAL_LOCK' | 'COOLDOWN' | null;
+  nextGuessAt: string | null;
   hasSolved: boolean;
   solvedSanta: { displayName: string; avatarUrl: string | null } | null;
   rounds: DetectiveRoundDto[];
@@ -72,6 +77,22 @@ interface DetectiveStateDto {
     totalGuesses: number;
     roundsCount: number;
   };
+}
+
+function formatCountdown(iso: string | null): string {
+  if (!iso) return '';
+  const diffMs = Math.max(0, new Date(iso).getTime() - Date.now());
+  const totalMins = Math.ceil(diffMs / 60_000);
+  const days = Math.floor(totalMins / (60 * 24));
+  const hours = Math.floor((totalMins % (60 * 24)) / 60);
+  const mins = totalMins % 60;
+  if (days > 0) {
+    return `${days} дн. ${hours} ч.`;
+  }
+  if (hours > 0) {
+    return `${hours} ч. ${mins} мин.`;
+  }
+  return `${Math.max(1, mins)} мин.`;
 }
 
 interface DetectiveRevealTabProps {
@@ -275,6 +296,26 @@ export function DetectiveRevealTab({
     }
   };
 
+  const handleUpdateTiming = async (patch: {
+    guessUnlockDelayHours?: number;
+    guessCooldownHours?: number;
+  }) => {
+    if (!data || updatingLimit) return;
+    setUpdatingLimit(true);
+    try {
+      await apiRequest(`/api/groups/${groupId}/detective/settings`, {
+        method: 'PATCH',
+        body: JSON.stringify(patch),
+      });
+      triggerHaptic('selection');
+      await loadDetective();
+    } catch (err) {
+      setError(getLocalizedErrorMessage(err, t));
+    } finally {
+      setUpdatingLimit(false);
+    }
+  };
+
   const handleSubmitClue = async (roundId: string) => {
     const text = (clueDrafts[roundId] || '').trim();
     if (text.length < 2) return;
@@ -368,7 +409,11 @@ export function DetectiveRevealTab({
   const triedSuspectIds = new Set((data?.myGuesses ?? []).map((g) => g.guessedMemberId));
   const solvedSanta = data?.solvedSanta ?? null;
   const canGuess =
-    status === 'DRAWN' && !data?.hasSolved && (data?.attemptsRemaining ?? 0) > 0;
+    status === 'DRAWN' &&
+    !data?.hasSolved &&
+    (data?.attemptsRemaining ?? 0) > 0 &&
+    Boolean(data?.canGuessNow);
+  const countdownText = formatCountdown(data?.nextGuessAt ?? null);
 
   const presets: Array<{
     label: string;
@@ -923,11 +968,23 @@ export function DetectiveRevealTab({
                   <span>
                     {canGuess
                       ? t('detective.guessButton', { defaultValue: 'Угадать своего Тайного Санту' })
-                      : t('detective.outOfAttempts', {
-                          defaultValue: 'Попытки закончились — ждём ведущего',
-                        })}
+                      : data?.guessLockReason === 'INITIAL_LOCK'
+                        ? `🔒 Первая попытка через ${countdownText}`
+                        : data?.guessLockReason === 'COOLDOWN'
+                          ? `⏳ Следующая попытка через ${countdownText}`
+                          : t('detective.outOfAttempts', {
+                              defaultValue: 'Попытки закончились — ждём ведущего',
+                            })}
                   </span>
                 </button>
+
+                {!canGuess && data?.guessLockReason && (
+                  <p className="text-center text-[11px] leading-relaxed text-amber-200/85">
+                    {data.guessLockReason === 'INITIAL_LOCK'
+                      ? `Первые ${Math.round((data.guessUnlockDelayHours || 48) / 24) || 2} дн. после жеребьёвки угадывать нельзя — собирай улики!`
+                      : `Попытка перезаряжается каждые ${Math.round((data.guessCooldownHours || 48) / 24) || 2} дн. — скоро откроется новая!`}
+                  </p>
+                )}
 
                 {(data?.myGuesses.length ?? 0) > 0 && (
                   <div className="flex flex-wrap gap-1.5 pt-0.5">
@@ -1049,31 +1106,69 @@ export function DetectiveRevealTab({
             })}
           </p>
 
-          {/* Guess Attempts Stepper */}
-          <div className="flex items-center justify-between rounded-2xl border border-white/10 bg-winter-950/70 px-3.5 py-2.5">
-            <span className="text-xs font-semibold text-slate-200">
-              {t('detective.attemptsLimitLabel', { defaultValue: 'Лимит попыток угадать' })}
-            </span>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                disabled={updatingLimit || (data?.guessAttemptsLimit ?? 3) <= 1}
-                onClick={() => void handleChangeLimit(-1)}
-                className="flex h-7 w-7 items-center justify-center rounded-lg border border-white/15 bg-winter-800 text-white disabled:opacity-40"
-              >
-                <Minus className="h-3.5 w-3.5" />
-              </button>
-              <span className="w-6 text-center text-sm font-extrabold text-festive-gold">
-                {data?.guessAttemptsLimit ?? 3}
+          {/* Guess Attempts Stepper + Cooldown Pacing */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between rounded-2xl border border-white/10 bg-winter-950/70 px-3.5 py-2.5">
+              <span className="text-xs font-semibold text-slate-200">
+                {t('detective.attemptsLimitLabel', { defaultValue: 'Лимит попыток угадать' })}
               </span>
-              <button
-                type="button"
-                disabled={updatingLimit || (data?.guessAttemptsLimit ?? 3) >= 10}
-                onClick={() => void handleChangeLimit(1)}
-                className="flex h-7 w-7 items-center justify-center rounded-lg border border-white/15 bg-winter-800 text-white disabled:opacity-40"
-              >
-                <Plus className="h-3.5 w-3.5" />
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={updatingLimit || (data?.guessAttemptsLimit ?? 3) <= 1}
+                  onClick={() => void handleChangeLimit(-1)}
+                  className="flex h-7 w-7 items-center justify-center rounded-lg border border-white/15 bg-winter-800 text-white disabled:opacity-40"
+                >
+                  <Minus className="h-3.5 w-3.5" />
+                </button>
+                <span className="w-6 text-center text-sm font-extrabold text-festive-gold">
+                  {data?.guessAttemptsLimit ?? 3}
+                </span>
+                <button
+                  type="button"
+                  disabled={updatingLimit || (data?.guessAttemptsLimit ?? 3) >= 10}
+                  onClick={() => void handleChangeLimit(1)}
+                  className="flex h-7 w-7 items-center justify-center rounded-lg border border-white/15 bg-winter-800 text-white disabled:opacity-40"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <label className="rounded-2xl border border-white/10 bg-winter-950/70 px-3 py-2 text-[11px] text-slate-300 space-y-1">
+                <span className="block font-semibold text-slate-200">Пауза после старта</span>
+                <select
+                  disabled={updatingLimit}
+                  value={data?.guessUnlockDelayHours ?? 48}
+                  onChange={(e) =>
+                    void handleUpdateTiming({ guessUnlockDelayHours: Number(e.target.value) })
+                  }
+                  className="w-full rounded-lg border border-white/15 bg-winter-900 px-2 py-1 text-xs font-bold text-festive-gold"
+                >
+                  <option value={0}>Сразу (0 ч)</option>
+                  <option value={24}>1 день (24 ч)</option>
+                  <option value={48}>2 дня (48 ч)</option>
+                  <option value={72}>3 дня (72 ч)</option>
+                </select>
+              </label>
+
+              <label className="rounded-2xl border border-white/10 bg-winter-950/70 px-3 py-2 text-[11px] text-slate-300 space-y-1">
+                <span className="block font-semibold text-slate-200">Ресет попытки</span>
+                <select
+                  disabled={updatingLimit}
+                  value={data?.guessCooldownHours ?? 48}
+                  onChange={(e) =>
+                    void handleUpdateTiming({ guessCooldownHours: Number(e.target.value) })
+                  }
+                  className="w-full rounded-lg border border-white/15 bg-winter-900 px-2 py-1 text-xs font-bold text-festive-gold"
+                >
+                  <option value={0}>Без паузы</option>
+                  <option value={24}>Раз в 1 день</option>
+                  <option value={48}>Раз в 2 дня</option>
+                  <option value={72}>Раз в 3 дня</option>
+                </select>
+              </label>
             </div>
           </div>
 

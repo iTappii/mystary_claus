@@ -1,0 +1,4 @@
+-- AlterTable
+ALTER TABLE "Group"
+  ADD COLUMN "guessUnlockDelayHours" INTEGER NOT NULL DEFAULT 48,
+  ADD COLUMN "guessCooldownHours" INTEGER NOT NULL DEFAULT 48;

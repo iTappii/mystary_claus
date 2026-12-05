@@ -248,7 +248,9 @@ export const CreateDetectiveRoundSchema = z.object({
 });
 
 export const UpdateDetectiveSettingsSchema = z.object({
-  guessAttemptsLimit: z.coerce.number().int().min(1).max(10),
+  guessAttemptsLimit: z.coerce.number().int().min(1).max(10).optional(),
+  guessUnlockDelayHours: z.coerce.number().int().min(0).max(168).optional(),
+  guessCooldownHours: z.coerce.number().int().min(0).max(168).optional(),
 });
 
 export const SubmitDetectiveClueSchema = z.object({

@@ -103,10 +103,10 @@ interface DetectiveRevealTabProps {
 }
 
 const BRANCH_SLOTS = [
-  { id: 0, x: 19, y: 24, rotate: -6 },
-  { id: 1, x: 81, y: 25, rotate: 5 },
-  { id: 2, x: 18, y: 76, rotate: 4 },
-  { id: 3, x: 82, y: 75, rotate: -5 },
+  { id: 0, x: 18, y: 21, rotate: -10 },
+  { id: 1, x: 82, y: 32, rotate: 8 },
+  { id: 2, x: 20, y: 79, rotate: 7 },
+  { id: 3, x: 81, y: 70, rotate: -9 },
 ] as const;
 
 const CENTER_POS = { x: 50, y: 50 };
@@ -114,52 +114,127 @@ const CENTER_POS = { x: 50, y: 50 };
 function SantaHatSvg({ className = '' }: { className?: string }) {
   return (
     <svg
-      viewBox="0 0 110 92"
+      viewBox="0 0 160 152"
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
       className={className}
       aria-hidden="true"
     >
       <defs>
-        <linearGradient id="santa-hat-red" x1="15" y1="10" x2="90" y2="75" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#ef4444" />
-          <stop offset="55%" stopColor="#c81e30" />
-          <stop offset="100%" stopColor="#881322" />
+        {/* Rich velvet crimson gradients */}
+        <radialGradient id="santa-velvet-main" cx="42%" cy="28%" r="68%">
+          <stop offset="0%" stopColor="#ff4d5e" />
+          <stop offset="35%" stopColor="#d91e36" />
+          <stop offset="72%" stopColor="#9e0e22" />
+          <stop offset="100%" stopColor="#5c0713" />
+        </radialGradient>
+        <linearGradient id="santa-velvet-tail" x1="95" y1="20" x2="144" y2="112" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#c8192e" />
+          <stop offset="52%" stopColor="#990d1f" />
+          <stop offset="100%" stopColor="#520610" />
         </linearGradient>
-        <linearGradient id="santa-hat-fur" x1="0" y1="0" x2="0" y2="1">
+        <linearGradient id="santa-velvet-fold" x1="48" y1="30" x2="115" y2="85" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#4a040d" stopOpacity="0.6" />
+          <stop offset="55%" stopColor="#7a0918" stopOpacity="0.25" />
+          <stop offset="100%" stopColor="#4a040d" stopOpacity="0" />
+        </linearGradient>
+        <linearGradient id="santa-velvet-sheen" x1="25" y1="16" x2="96" y2="54" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#ffffff" stopOpacity="0.42" />
+          <stop offset="55%" stopColor="#ffd1d6" stopOpacity="0.16" />
+          <stop offset="100%" stopColor="#ffffff" stopOpacity="0" />
+        </linearGradient>
+        {/* Fluffy shaded white fur gradients */}
+        <linearGradient id="santa-fur-cuff" x1="16" y1="44" x2="108" y2="96" gradientUnits="userSpaceOnUse">
           <stop offset="0%" stopColor="#ffffff" />
-          <stop offset="100%" stopColor="#e2e8f0" />
+          <stop offset="50%" stopColor="#f4f6fa" />
+          <stop offset="85%" stopColor="#dce3ee" />
+          <stop offset="100%" stopColor="#b8c4d6" />
         </linearGradient>
+        <radialGradient id="santa-pompom-grad" cx="38%" cy="32%" r="65%">
+          <stop offset="0%" stopColor="#ffffff" />
+          <stop offset="55%" stopColor="#f1f5f9" />
+          <stop offset="88%" stopColor="#cbd5e1" />
+          <stop offset="100%" stopColor="#94a3b8" />
+        </radialGradient>
+        <filter id="santa-soft-shadow" x="-15%" y="-15%" width="130%" height="135%">
+          <feDropShadow dx="0" dy="6" stdDeviation="4.5" floodColor="#000000" floodOpacity="0.48" />
+        </filter>
       </defs>
-      {/* Draped red hat body */}
+
+      {/* Subtle cast shadow beneath the hat on the corner of the board */}
       <path
-        d="M16 56C22 24 48 6 73 14C90 20 96 42 96 60C88 52 80 48 73 48C66 48 64 58 64 62L16 56Z"
-        fill="url(#santa-hat-red)"
-        stroke="#7f1d1d"
-        strokeWidth="1.5"
+        d="M22 72C44 68 88 78 112 96C124 105 130 124 128 134C118 132 106 116 94 102C72 88 38 82 22 72Z"
+        fill="rgba(0,0,0,0.34)"
       />
-      {/* Highlight fold */}
+
+      {/* Hanging velvet tail draping down the right corner of the frame */}
       <path
-        d="M28 48C34 28 50 18 68 20"
-        stroke="rgba(255,255,255,0.28)"
+        d="M84 19C112 22 132 42 138 72C142 90 140 108 135 120C125 117 118 108 113 94C108 79 102 68 90 62L84 19Z"
+        fill="url(#santa-velvet-tail)"
+      />
+
+      {/* Main velvet crown perched diagonally over the corner */}
+      <path
+        d="M24 58C26 30 48 11 78 12C104 13 124 30 132 54C122 46 110 46 102 56C95 65 96 78 100 88L24 58Z"
+        fill="url(#santa-velvet-main)"
+      />
+
+      {/* Deep fabric drape crease shadow where hat bends over the board corner */}
+      <path
+        d="M66 30C84 32 100 44 108 62C112 72 115 84 120 96C110 86 102 74 96 64C88 50 76 40 60 36C62 33 64 31 66 30Z"
+        fill="url(#santa-velvet-fold)"
+      />
+
+      {/* Soft velvet highlight ridge */}
+      <path
+        d="M36 46C44 26 64 17 88 20C98 21 107 26 114 33C102 27 89 24 76 25C58 27 46 36 39 50L36 46Z"
+        fill="url(#santa-velvet-sheen)"
+      />
+
+      {/* Secondary soft fold highlight on hanging tail */}
+      <path
+        d="M116 40C125 50 131 68 132 88"
+        stroke="rgba(255,220,225,0.24)"
         strokeWidth="3.5"
         strokeLinecap="round"
       />
-      {/* Fluffy white fur brim */}
-      <rect
-        x="7"
-        y="48"
-        width="64"
-        height="17"
-        rx="8.5"
-        transform="rotate(9 7 48)"
-        fill="url(#santa-hat-fur)"
-        stroke="#cbd5e1"
-        strokeWidth="1.2"
-      />
-      {/* Hanging fluffy pom-pom */}
-      <circle cx="94" cy="64" r="11" fill="url(#santa-hat-fur)" stroke="#cbd5e1" strokeWidth="1.2" />
-      <circle cx="91" cy="61" r="3" fill="#ffffff" opacity="0.9" />
+
+      {/* Fluffy scalloped white fur cuff wrapping the corner */}
+      <g filter="url(#santa-soft-shadow)">
+        <path
+          d="M16 53C12 58 14 66 20 69C24 73 32 74 38 73C44 77 52 78 59 77C66 82 75 84 82 83C88 89 97 92 104 90C111 88 114 81 111 74C108 68 102 65 96 64C90 59 82 57 75 58C68 53 60 51 53 52C46 47 38 46 31 48C24 46 18 48 16 53Z"
+          fill="url(#santa-fur-cuff)"
+          stroke="#cbd5e1"
+          strokeWidth="0.9"
+        />
+        {/* Soft plush fur-tuft highlights */}
+        <path
+          d="M24 55C32 52 42 54 50 58M58 60C68 59 78 63 86 68M92 71C98 73 103 76 105 80"
+          stroke="#ffffff"
+          strokeWidth="2.6"
+          strokeLinecap="round"
+          opacity="0.85"
+        />
+        <path
+          d="M22 65C34 69 48 72 62 74C76 77 90 82 102 85"
+          stroke="#94a3b8"
+          strokeWidth="1.6"
+          strokeLinecap="round"
+          opacity="0.35"
+        />
+      </g>
+
+      {/* Plush hanging fluffy pom-pom at the bottom-right tip */}
+      <g filter="url(#santa-soft-shadow)">
+        <path
+          d="M134 109C141 108 147 113 148 119C152 124 151 132 146 136C143 142 136 145 130 143C123 144 117 139 116 133C113 128 114 120 119 116C122 110 128 107 134 109Z"
+          fill="url(#santa-pompom-grad)"
+          stroke="#cbd5e1"
+          strokeWidth="0.9"
+        />
+        <circle cx="128" cy="121" r="5" fill="#ffffff" opacity="0.85" />
+        <circle cx="137" cy="118" r="3" fill="#ffffff" opacity="0.7" />
+      </g>
     </svg>
   );
 }
@@ -510,9 +585,9 @@ export function DetectiveRevealTab({
       )}
 
       {/* === NEW YEAR DETECTIVE CORKBOARD + WOODEN DESK === */}
-      <div className="relative pt-4">
-        {/* Santa Hat draped playfully on top-right corner */}
-        <SantaHatSvg className="pointer-events-none absolute -right-2 -top-2 z-40 h-20 w-24 drop-shadow-[0_10px_14px_rgba(0,0,0,0.65)]" />
+      <div className="relative pt-6">
+        {/* Realistic Velvet Santa Hat draped & hanging over the top-right corner */}
+        <SantaHatSvg className="pointer-events-none absolute -right-5 -top-4 z-40 h-32 w-36 drop-shadow-[0_14px_18px_rgba(0,0,0,0.72)]" />
 
         {/* Wooden Frame */}
         <div className="detective-wood-frame relative rounded-[24px] p-2.5">
@@ -601,10 +676,42 @@ export function DetectiveRevealTab({
                 preserveAspectRatio="none"
                 className="pointer-events-none absolute inset-0 z-10 h-full w-full"
               >
-                <line x1="19" y1="24" x2="81" y2="25" stroke="#dc2626" strokeWidth="0.6" strokeOpacity="0.65" />
-                <line x1="19" y1="24" x2="18" y2="76" stroke="#dc2626" strokeWidth="0.55" strokeOpacity="0.55" />
-                <line x1="81" y1="25" x2="82" y2="75" stroke="#dc2626" strokeWidth="0.55" strokeOpacity="0.55" />
-                <line x1="18" y1="76" x2="82" y2="75" stroke="#dc2626" strokeWidth="0.6" strokeOpacity="0.65" />
+                <line
+                  x1={BRANCH_SLOTS[0].x}
+                  y1={BRANCH_SLOTS[0].y}
+                  x2={BRANCH_SLOTS[1].x}
+                  y2={BRANCH_SLOTS[1].y}
+                  stroke="#dc2626"
+                  strokeWidth="0.6"
+                  strokeOpacity="0.65"
+                />
+                <line
+                  x1={BRANCH_SLOTS[0].x}
+                  y1={BRANCH_SLOTS[0].y}
+                  x2={BRANCH_SLOTS[2].x}
+                  y2={BRANCH_SLOTS[2].y}
+                  stroke="#dc2626"
+                  strokeWidth="0.55"
+                  strokeOpacity="0.55"
+                />
+                <line
+                  x1={BRANCH_SLOTS[1].x}
+                  y1={BRANCH_SLOTS[1].y}
+                  x2={BRANCH_SLOTS[3].x}
+                  y2={BRANCH_SLOTS[3].y}
+                  stroke="#dc2626"
+                  strokeWidth="0.55"
+                  strokeOpacity="0.55"
+                />
+                <line
+                  x1={BRANCH_SLOTS[2].x}
+                  y1={BRANCH_SLOTS[2].y}
+                  x2={BRANCH_SLOTS[3].x}
+                  y2={BRANCH_SLOTS[3].y}
+                  stroke="#dc2626"
+                  strokeWidth="0.6"
+                  strokeOpacity="0.65"
+                />
 
                 {BRANCH_SLOTS.map((slot, idx) => {
                   const hasClue = Boolean(boardRounds[idx]?.receivedClue);

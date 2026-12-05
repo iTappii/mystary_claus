@@ -144,7 +144,13 @@
     "joinModalTitle": "Join group",
     "joinCodeLabel": "Group code (e.g. MC-7X4K9)",
     "joinSubmit": "Join",
-    "joinError": "Could not join group"
+    "joinError": "Could not join group",
+    "heroTitle": "Secret Santa",
+    "heroHint": "Spin the gift or start a game with friends",
+    "ceremonyCreatedBadge": "You are now the organizer!",
+    "ceremonyJoinedBadge": "Gift opened!",
+    "enterGroupBtn": "Enter group",
+    "organizerRoleHint": "You will become the organizer and game master"
   },
   "join": {
     "invalidLink": "Invalid invite link",
@@ -215,11 +221,20 @@
     },
     "tabs": {
       "members": "Members ({{count}})",
+      "membersShort": "Members",
+      "aiShort": "AI",
       "wishlist": "My wishlist",
       "recipient": "My recipient",
       "chat": "Chat",
       "reveal": "Reveal"
     },
+    "subtabs": {
+      "myWishlist": "Your wishlist",
+      "recipientWishlist": "Recipient wishlist"
+    },
+    "recipientLockedTitle": "The draw has not started yet",
+    "recipientLockedDesc": "Once the organizer runs the draw (minimum 3 members), the person you are gifting to and their wishlist will appear here.",
+    "settingsShort": "Settings",
     "members": {
       "title": "Participants",
       "wishlistFilled": "Wishlist ready ✓",
@@ -233,6 +248,9 @@
     },
     "exclusions": {
       "title": "Exclusions (who should NOT gift whom)",
+      "shortTab": "Exclusions",
+      "familyHint": "Select members who should not be paired with each other (for example, family members or couples) so the draw never matches them.",
+      "empty": "No exclusions yet",
       "desc": "For example, couples or family members. The algorithm ensures nobody gifts themselves or their own Santa.",
       "member1Placeholder": "Member 1...",
       "member2Placeholder": "Does not gift Member 2...",
@@ -242,6 +260,10 @@
     },
     "draw": {
       "minMembers": "Need at least 3 members (currently {{count}})",
+      "readyTitle": "Ready for the draw!",
+      "needMoreTitle": "Members: {{count}} of 3",
+      "readyDesc": "Tap to assign Secret Santas",
+      "shortBtn": "Run draw",
       "runNow": "Run draw now",
       "error": "Could not run draw"
     },
@@ -327,7 +349,10 @@
     "pickupAddressPlaceholder": "Address of pickup point or parcel locker near you",
     "pickupNotePlaceholder": "Hint (e.g. Mega Mall, 1st floor, locker #2)",
     "saved": "Saved!",
-    "saveButton": "Save wishlist & pickup point"
+    "saveButton": "Save wishlist & pickup point",
+    "fillWithAi": "Build with AI",
+    "addShort": "Add",
+    "preferencesToggle": "Sizes, anti-wishlist & delivery"
   },
   "chat": {
     "loadError": "Could not load chat",
@@ -375,5 +400,69 @@
     "desc": "An unexpected error occurred. Try reloading the page or returning home.",
     "reload": "Reload page",
     "goHome": "Go home"
+  },
+  "graph": {
+    "editButton": "Edit",
+    "editOrganizerTitle": "Edit members and exclusions",
+    "editDisabledHint": "Only the organizer can edit",
+    "organizerOnly": "Organizer only",
+    "organizerEditTitle": "Manage group",
+    "removeMembersHint": "You can remove members before the draw begins.",
+    "drawDoneMembersHint": "The draw is complete — the member roster is now locked."
+  },
+  "aiTab": {
+    "viewWishlist": "Wishlist",
+    "openWishlist": "Open",
+    "welcomeBadge": "Secret Santa AI Helper",
+    "proactiveGreeting": "Hi! Let's build your wishlist within the {{budget}} budget. Tell me about your hobbies, favorite things, sizes, or drop Kaspi / WB / Ozon links — I will add the confirmed gifts straight to your wishlist!",
+    "thinking": "Picking gift ideas...",
+    "insertToWishlistBtn": "Insert agreed ideas into my wishlist"
+  },
+  "detective": {
+    "branchLabel": "Clue #{{num}}",
+    "waitingClueShort": "Awaiting clue",
+    "lockedCenter": "Case sealed",
+    "guessCenter": "Who is Santa?",
+    "preDrawTitle": "Investigation starts after the draw",
+    "preDrawDesc": "Once the organizer runs the draw, clues from your Secret Santa will appear on the detective desk and guessing attempts will unlock!",
+    "yourInvestigation": "Your investigation",
+    "attemptsCounter": "Attempts: {{remaining}} / {{total}}",
+    "solvedTitle": "Case solved!",
+    "solvedDesc": "You correctly deduced your Secret Santa: {{name}}!",
+    "guessButton": "Guess my Secret Santa",
+    "outOfAttempts": "No attempts left — waiting for host",
+    "guessCorrect": "Bingo! Case solved — your Secret Santa is {{name}}!",
+    "guessWrong": "Not quite! {{name}} is not your Santa. Attempts left: {{remaining}}",
+    "santaTasksTitle": "Leave clues for your recipient",
+    "santaTasksDesc": "Your answer will anonymously appear on the detective board of the person you are gifting to.",
+    "clueSent": "Sent",
+    "clueInputPlaceholder": "Write a mysterious clue...",
+    "hostPanelTitle": "Game Master Panel",
+    "hostSolvedStat": "Solved: {{solved}}/{{total}}",
+    "hostPanelDesc": "Control the pace of the mystery: release new clue branches and manage how many guess attempts players get.",
+    "attemptsLimitLabel": "Guess attempts limit",
+    "quickCluesLabel": "Quick-release a clue:",
+    "presetInitial": "🔤 First letter of name",
+    "presetInitialTitle": "First initial",
+    "presetInitialPrompt": "Auto-clue: the first letter of your Secret Santa's name",
+    "presetLength": "🔢 Name length",
+    "presetLengthTitle": "Letter count",
+    "presetLengthPrompt": "Auto-clue: how many letters are in your Secret Santa's name",
+    "presetHobby": "☕ Hobby / drink",
+    "presetHobbyTitle": "Favorite ritual",
+    "presetHobbyPrompt": "Write a mysterious hint about your favorite drink, movie, or hobby",
+    "presetSecret": "🧩 Secret fact",
+    "presetSecretTitle": "Secret Santa fact",
+    "presetSecretPrompt": "Leave a fun fact about yourself that a sharp detective could spot",
+    "customTitlePlaceholder": "Clue title",
+    "customPromptPlaceholder": "Prompt or description for players...",
+    "typeSantaNote": "From Santa",
+    "typeInitial": "1st letter",
+    "typeLength": "Name length",
+    "typeJoinOrder": "Join order",
+    "addWaveBtn": "Publish clue to board",
+    "clueNotYetSent": "Your Secret Santa is still preparing this clue. As soon as they submit it, it will appear right here!",
+    "pickSuspectTitle": "Who is your Secret Santa?",
+    "ruledOut": "RULED OUT"
   }
 }

@@ -9,6 +9,11 @@ export type DeliveryStatus =
 export type SenderRole = 'GIVER' | 'RECEIVER';
 export type Locale = 'ru' | 'kk' | 'en';
 export type ChatChannel = 'recipient' | 'santa';
+export type DetectiveClueType =
+  | 'SANTA_NOTE'
+  | 'AUTO_INITIAL'
+  | 'AUTO_NAME_LENGTH'
+  | 'AUTO_JOIN_ORDER';
 
 export const CURRENCY_SYMBOLS: Record<Currency, string> = {
   KZT: '₸',

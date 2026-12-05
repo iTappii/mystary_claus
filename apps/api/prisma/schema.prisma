@@ -77,6 +77,7 @@ model Group {
   eventDate              DateTime
   allowAnonymousDelivery Boolean     @default(true)
   status                 GroupStatus @default(OPEN)
+  guessAttemptsLimit     Int         @default(3)
   reminder3dSent         Boolean     @default(false)
   reminder1dSent         Boolean     @default(false)
   drawFailureNotifiedAt  DateTime?
@@ -85,9 +86,11 @@ model Group {
   createdAt              DateTime    @default(now())
   updatedAt              DateTime    @updatedAt
 
-  members     GroupMember[]
-  exclusions  Exclusion[]
-  assignments Assignment[]
+  members         GroupMember[]
+  exclusions      Exclusion[]
+  assignments     Assignment[]
+  detectiveRounds DetectiveRound[]
+  santaGuesses    SantaGuess[]
 
   @@index([status, drawAt])
   @@index([status, eventDate])
@@ -103,10 +106,12 @@ model GroupMember {
   joinedAt DateTime @default(now())
 
   wishlist           Wishlist?
-  givenAssignment    Assignment? @relation("AssignmentGiver")
-  receivedAssignment Assignment? @relation("AssignmentReceiver")
-  exclusionsFrom     Exclusion[] @relation("ExclusionFrom")
-  exclusionsTo       Exclusion[] @relation("ExclusionTo")
+  givenAssignment    Assignment?  @relation("AssignmentGiver")
+  receivedAssignment Assignment?  @relation("AssignmentReceiver")
+  exclusionsFrom     Exclusion[]  @relation("ExclusionFrom")
+  exclusionsTo       Exclusion[]  @relation("ExclusionTo")
+  guessesMade        SantaGuess[] @relation("GuessByMember")
+  guessesReceived    SantaGuess[] @relation("GuessTargetMember")
 
   @@unique([groupId, userId])
   @@index([userId])
@@ -149,8 +154,9 @@ model Assignment {
   thankYouText     String?
   thankYouPhotoUrl String?
 
-  messages  AnonymousMessage[]
-  createdAt DateTime           @default(now())
+  messages       AnonymousMessage[]
+  detectiveClues DetectiveClue[]
+  createdAt      DateTime           @default(now())
 
   @@index([groupId])
 }
@@ -228,4 +234,49 @@ model Notification {
 
   @@index([userId, isRead, createdAt])
   @@index([userId, createdAt])
+}
+
+model DetectiveRound {
+  id          String   @id @default(cuid())
+  groupId     String
+  group       Group    @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  orderIndex  Int
+  title       String
+  prompt      String
+  clueType    String   @default("SANTA_NOTE") // "SANTA_NOTE" | "AUTO_INITIAL" | "AUTO_NAME_LENGTH" | "AUTO_JOIN_ORDER"
+  isPublished Boolean  @default(true)
+  createdAt   DateTime @default(now())
+
+  clues DetectiveClue[]
+
+  @@index([groupId, orderIndex])
+}
+
+model DetectiveClue {
+  id           String         @id @default(cuid())
+  roundId      String
+  round        DetectiveRound @relation(fields: [roundId], references: [id], onDelete: Cascade)
+  assignmentId String
+  assignment   Assignment     @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  content      String
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+
+  @@unique([roundId, assignmentId])
+  @@index([assignmentId])
+}
+
+model SantaGuess {
+  id              String      @id @default(cuid())
+  groupId         String
+  group           Group       @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  guesserMemberId String
+  guesserMember   GroupMember @relation("GuessByMember", fields: [guesserMemberId], references: [id], onDelete: Cascade)
+  guessedMemberId String
+  guessedMember   GroupMember @relation("GuessTargetMember", fields: [guessedMemberId], references: [id], onDelete: Cascade)
+  isCorrect       Boolean
+  createdAt       DateTime    @default(now())
+
+  @@unique([groupId, guesserMemberId, guessedMemberId])
+  @@index([groupId, guesserMemberId])
 }

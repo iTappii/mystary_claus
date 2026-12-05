@@ -71,6 +71,12 @@ const MESSAGES = {
     'notif.thankYouReceived.title': 'Тебе прислали благодарность за подарок! 💝',
     'notif.thankYouReceived.body': 'В группе «{groupTitle}»: «{preview}»',
 
+    'notif.detectiveRoundAdded.title': 'Новая улика в «{groupTitle}»! 🔍',
+    'notif.detectiveRoundAdded.body': 'Ведущий открыл этап «{roundTitle}». Загляни на детективный стол!',
+
+    'notif.detectiveClueSubmitted.title': 'Тайный Санта оставил улику! 🕵️',
+    'notif.detectiveClueSubmitted.body': 'На детективном столе в «{groupTitle}» открылась новая подсказка.',
+
     // Delivery status descriptions (for notifications)
     'delivery.status.NONE': 'Статус доставки обновлён',
     'delivery.status.PREPARING': 'Санта готовит посылку к отправке',
@@ -147,6 +153,12 @@ const MESSAGES = {
 
     'notif.thankYouReceived.title': 'Саған сыйлық үшін алғыс келді! 💝',
     'notif.thankYouReceived.body': '«{groupTitle}» тобында: «{preview}»',
+
+    'notif.detectiveRoundAdded.title': '«{groupTitle}» тобында жаңа айғақ! 🔍',
+    'notif.detectiveRoundAdded.body': 'Жүргізуші «{roundTitle}» кезеңін ашты. Детектив үстеліне қара!',
+
+    'notif.detectiveClueSubmitted.title': 'Құпия Аяз Ата айғақ қалдырды! 🕵️',
+    'notif.detectiveClueSubmitted.body': '«{groupTitle}» детектив үстелінде жаңа кеңес ашылды.',
 
     // Delivery status descriptions
     'delivery.status.NONE': 'Жеткізу мәртебесі жаңартылды',
@@ -225,6 +237,12 @@ const MESSAGES = {
 
     'notif.thankYouReceived.title': 'You received a thank-you note! 💝',
     'notif.thankYouReceived.body': 'In "{groupTitle}": "{preview}"',
+
+    'notif.detectiveRoundAdded.title': 'New clue wave in "{groupTitle}"! 🔍',
+    'notif.detectiveRoundAdded.body': 'The host opened "{roundTitle}". Check the detective desk!',
+
+    'notif.detectiveClueSubmitted.title': 'Your Secret Santa dropped a clue! 🕵️',
+    'notif.detectiveClueSubmitted.body': 'A new clue has appeared on your detective board in "{groupTitle}".',
 
     // Delivery status descriptions
     'delivery.status.NONE': 'Delivery status updated',

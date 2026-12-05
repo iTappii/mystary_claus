@@ -26,6 +26,7 @@ export type {
   Locale,
   ChatChannel,
   DeliveryProviderValue,
+  DetectiveClueType,
 } from './constants.js';
 
 // --- Enums ---
@@ -229,4 +230,31 @@ export const ThankYouSchema = z.object({
     )
     .nullable()
     .optional(),
+});
+
+// --- Detective Investigation Game Schemas ---
+
+export const DetectiveClueTypeEnum = z.enum([
+  'SANTA_NOTE',
+  'AUTO_INITIAL',
+  'AUTO_NAME_LENGTH',
+  'AUTO_JOIN_ORDER',
+]);
+
+export const CreateDetectiveRoundSchema = z.object({
+  title: z.string().trim().min(2).max(100),
+  prompt: z.string().trim().min(2).max(300),
+  clueType: DetectiveClueTypeEnum.default('SANTA_NOTE'),
+});
+
+export const UpdateDetectiveSettingsSchema = z.object({
+  guessAttemptsLimit: z.coerce.number().int().min(1).max(10),
+});
+
+export const SubmitDetectiveClueSchema = z.object({
+  content: z.string().trim().min(2).max(400),
+});
+
+export const SubmitSantaGuessSchema = z.object({
+  guessedMemberId: z.string().min(1),
 });

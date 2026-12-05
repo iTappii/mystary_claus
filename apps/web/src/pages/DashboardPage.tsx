@@ -1,17 +1,17 @@
 import { FormEvent, useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { motion } from 'framer-motion';
+import { AnimatePresence, motion } from 'framer-motion';
 import {
-  AlertTriangle,
-  Calendar,
+  ArrowRight,
+  Bell,
+  Check,
+  Copy,
   Crown,
-  Gift,
   KeyRound,
   Loader2,
   Plus,
   RefreshCw,
-  Send,
   Sparkles,
   Users,
   X,
@@ -19,9 +19,9 @@ import {
 import { Currency, formatMoney } from '@mystery-claus/shared/constants';
 import { useAuth } from '../context/AuthContext';
 import { useNotifications } from '../context/NotificationContext';
-import { DashboardSkeleton } from '../components/Skeleton';
-import { apiRequest, getLocalizedErrorMessage } from '../lib/api';
-import { getDateLocale } from '../lib/i18n';
+import { Avatar } from '../components/Avatar';
+import { GiftBox3D, type GiftBoxState } from '../components/GiftBox3D';
+import { apiRequest, copyToClipboard, getLocalizedErrorMessage } from '../lib/api';
 import { triggerHaptic } from '../lib/telegram';
 
 interface GroupSummary {
@@ -37,6 +37,13 @@ interface GroupSummary {
   memberCount: number;
 }
 
+interface OpenedCeremony {
+  groupId: string;
+  mode: 'created' | 'joined';
+  title?: string;
+  inviteCode?: string;
+}
+
 function defaultDateTimeLocal(daysAhead: number): string {
   const d = new Date(Date.now() + daysAhead * 24 * 60 * 60 * 1000);
   d.setMinutes(0, 0, 0);
@@ -47,16 +54,21 @@ function defaultDateTimeLocal(daysAhead: number): string {
 export function DashboardPage() {
   const { t, i18n } = useTranslation();
   const { user } = useAuth();
-  const { lastNotification } = useNotifications();
+  const { unreadCount, lastNotification } = useNotifications();
   const navigate = useNavigate();
-  const dateLocale = getDateLocale(i18n.language);
 
   const [groups, setGroups] = useState<GroupSummary[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [loadingGroups, setLoadingGroups] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
+  // Interactive 3D Gift & Ceremony state
+  const [giftState, setGiftState] = useState<GiftBoxState>('idle');
+  const [ceremony, setCeremony] = useState<OpenedCeremony | null>(null);
+  const [copiedCode, setCopiedCode] = useState(false);
+
+  // Bottom-sheet Create Group modal & inline Join-by-code panel
   const [createOpen, setCreateOpen] = useState(false);
-  const [joinOpen, setJoinOpen] = useState(false);
+  const [joinExpanded, setJoinExpanded] = useState(false);
 
   // Create form state
   const [title, setTitle] = useState('');
@@ -74,23 +86,12 @@ export function DashboardPage() {
   const [joinError, setJoinError] = useState<string | null>(null);
 
   const lastHandledNotifIdRef = useRef<string | null>(null);
-
-  // Accessible IDs
   const createTitleId = useId();
-  const groupTitleInputId = useId();
-  const budgetInputId = useId();
-  const currencyInputId = useId();
-  const drawAtInputId = useId();
-  const eventDateInputId = useId();
-  const allowDeliveryInputId = useId();
-  const joinTitleId = useId();
   const joinCodeInputId = useId();
 
   const loadGroups = useCallback(
     async (opts?: { silent?: boolean }) => {
-      if (!opts?.silent) {
-        setLoading(true);
-      }
+      if (!opts?.silent) setLoadingGroups(true);
       setLoadError(null);
       try {
         const res = await apiRequest<{ groups: GroupSummary[] }>('/api/groups');
@@ -98,7 +99,7 @@ export function DashboardPage() {
       } catch (err) {
         setLoadError(getLocalizedErrorMessage(err, t, 'dashboard.loadError'));
       } finally {
-        setLoading(false);
+        setLoadingGroups(false);
       }
     },
     [t],
@@ -108,7 +109,6 @@ export function DashboardPage() {
     void loadGroups();
   }, [loadGroups]);
 
-  // Refresh group statuses live when DRAW_COMPLETED or REVEAL_AVAILABLE arrives via Socket.IO
   useEffect(() => {
     if (!lastNotification) return;
     if (lastHandledNotifIdRef.current === lastNotification.id) return;
@@ -121,26 +121,8 @@ export function DashboardPage() {
     }
   }, [lastNotification, loadGroups]);
 
-  // Close active modal on Escape key
-  useEffect(() => {
-    if (!createOpen && !joinOpen) return;
-
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
-      if (createOpen && !creating) {
-        event.preventDefault();
-        setCreateOpen(false);
-      } else if (joinOpen && !joining) {
-        event.preventDefault();
-        setJoinOpen(false);
-      }
-    };
-
-    document.addEventListener('keydown', handleKeyDown);
-    return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [createOpen, joinOpen, creating, joining]);
-
   const openCreateModal = () => {
+    triggerHaptic('light');
     setTitle('');
     setBudgetAmount('15000');
     setCurrency('KZT');
@@ -151,10 +133,10 @@ export function DashboardPage() {
     setCreateOpen(true);
   };
 
-  const openJoinModal = () => {
-    setJoinCode('');
+  const toggleJoinPanel = () => {
+    triggerHaptic('selection');
     setJoinError(null);
-    setJoinOpen(true);
+    setJoinExpanded((prev) => !prev);
   };
 
   const handleCreate = async (e: FormEvent) => {
@@ -202,8 +184,11 @@ export function DashboardPage() {
     }
 
     setCreating(true);
+    setGiftState('charging');
     try {
-      const res = await apiRequest<{ group: { id: string } }>('/api/groups', {
+      const res = await apiRequest<{
+        group: { id: string; title: string; inviteCode: string };
+      }>('/api/groups', {
         method: 'POST',
         body: JSON.stringify({
           title: trimmedTitle,
@@ -216,9 +201,16 @@ export function DashboardPage() {
       });
       triggerHaptic('success');
       setCreateOpen(false);
-      navigate(`/groups/${res.group.id}`);
+      setGiftState('opening');
+      setCeremony({
+        groupId: res.group.id,
+        mode: 'created',
+        title: res.group.title,
+        inviteCode: res.group.inviteCode,
+      });
     } catch (err) {
       triggerHaptic('error');
+      setGiftState('idle');
       setCreateError(getLocalizedErrorMessage(err, t, 'home.createError'));
     } finally {
       setCreating(false);
@@ -237,421 +229,462 @@ export function DashboardPage() {
     }
 
     setJoining(true);
+    setGiftState('charging');
     try {
       const res = await apiRequest<{ groupId: string }>('/api/groups/join', {
         method: 'POST',
         body: JSON.stringify({ inviteCode: trimmedCode }),
       });
       triggerHaptic('success');
-      setJoinOpen(false);
-      navigate(`/groups/${res.groupId}`);
+      setJoinExpanded(false);
+      setGiftState('opening');
+      setCeremony({
+        groupId: res.groupId,
+        mode: 'joined',
+        inviteCode: trimmedCode,
+      });
     } catch (err) {
       triggerHaptic('error');
+      setGiftState('idle');
       setJoinError(getLocalizedErrorMessage(err, t, 'home.joinError'));
     } finally {
       setJoining(false);
     }
   };
 
-  const statusBadge = (status: GroupSummary['status']) => {
-    if (status === 'OPEN') {
-      return (
-        <span className="rounded-full bg-amber-500/15 border border-amber-400/30 px-2.5 py-0.5 text-[11px] font-semibold text-amber-300">
-          {t('home.statusOpen')}
-        </span>
-      );
+  const handleCopyInviteCode = async (code: string) => {
+    const ok = await copyToClipboard(code);
+    if (ok) {
+      triggerHaptic('success');
+      setCopiedCode(true);
+      window.setTimeout(() => setCopiedCode(false), 1800);
     }
-    if (status === 'DRAWN') {
-      return (
-        <span className="rounded-full bg-emerald-500/15 border border-emerald-400/30 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-300">
-          {t('home.statusDrawn')}
-        </span>
-      );
-    }
-    return (
-      <span className="rounded-full bg-festive-gold/20 border border-festive-gold/40 px-2.5 py-0.5 text-[11px] font-semibold text-festive-gold">
-        {t('home.statusRevealed')}
-      </span>
-    );
   };
 
-  if (loading) {
-    return <DashboardSkeleton />;
-  }
+  const formattedUnread = unreadCount > 9 ? '9+' : String(unreadCount);
 
   return (
-    <div className="space-y-6">
-      {user && !user.telegramLinked && (
-        <Link
-          to="/profile"
-          className="flex items-center justify-between gap-3 rounded-2xl border border-sky-400/35 bg-sky-500/15 px-4 py-3 text-xs sm:text-sm text-sky-100 transition hover:bg-sky-500/20"
-        >
-          <span className="flex items-center gap-2">
-            <Send className="h-4 w-4 shrink-0 text-sky-300" />
-            <span>{t('home.connectTgBanner')}</span>
+    <div className="flex flex-1 flex-col pt-3">
+      {/* Minimal TMA Header: Brand mark on left, Notifications + Profile Avatar on top-right */}
+      <div className="flex items-center justify-between gap-2">
+        <div className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-winter-900/70 px-3 py-1.5 backdrop-blur-md">
+          <span aria-hidden="true" className="text-sm">
+            🎅
           </span>
-          <span aria-hidden="true" className="shrink-0 font-bold text-festive-gold">
-            →
+          <span className="text-xs font-extrabold tracking-tight text-white">
+            {t('app.name')}
           </span>
-        </Link>
-      )}
-
-      {/* Hero Action Cards */}
-      <motion.section
-        initial={{ opacity: 0, y: 12 }}
-        animate={{ opacity: 1, y: 0 }}
-        className="glass-card rounded-3xl p-6 sm:p-8"
-      >
-        <div className="mb-2 inline-flex items-center gap-1.5 rounded-full border border-festive-gold/30 bg-festive-gold/10 px-3 py-1 text-xs font-medium text-festive-gold">
-          <Sparkles className="h-3.5 w-3.5" />
-          <span>{t('app.name')}</span>
         </div>
-        <h1 className="text-2xl sm:text-3xl font-extrabold text-white">
-          {t('home.welcome', { name: user?.displayName || '' })}
-        </h1>
-        <p className="mt-1 text-sm text-slate-300">{t('home.subtitle')}</p>
 
-        <div className="mt-6 grid gap-4 sm:grid-cols-2">
-          <button
-            type="button"
-            onClick={openCreateModal}
-            className="group rounded-2xl border border-festive-gold/30 bg-gradient-to-br from-festive-red/25 to-winter-800/80 p-5 text-left transition hover:border-festive-gold/60 hover:scale-[1.01]"
+        <div className="flex items-center gap-2">
+          <Link
+            to="/notifications"
+            aria-label={t('nav.notifications')}
+            className="relative flex h-10 w-10 items-center justify-center rounded-full border border-white/10 bg-winter-900/75 text-slate-200 backdrop-blur-md transition hover:border-festive-gold/40 hover:text-festive-gold"
           >
-            <div className="mb-3 inline-flex h-11 w-11 items-center justify-center rounded-xl bg-festive-red text-white shadow-lg shadow-festive-red/25">
-              <Plus className="h-5 w-5" />
-            </div>
-            <h2 className="text-lg font-bold text-white">{t('home.createGroup')}</h2>
-            <p className="mt-1 text-xs sm:text-sm text-slate-300">{t('home.createGroupDesc')}</p>
-          </button>
+            <Bell className="h-4 w-4" />
+            {unreadCount > 0 && (
+              <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-festive-red px-1 text-[9px] font-bold text-white">
+                {formattedUnread}
+              </span>
+            )}
+          </Link>
 
-          <button
-            type="button"
-            onClick={openJoinModal}
-            className="group rounded-2xl border border-festive-pine/35 bg-gradient-to-br from-festive-pine/25 to-winter-800/80 p-5 text-left transition hover:border-festive-pine/70 hover:scale-[1.01]"
+          <Link
+            to="/profile"
+            aria-label={t('nav.profile')}
+            className="flex h-10 w-10 items-center justify-center rounded-full border border-festive-gold/35 bg-winter-900/75 p-0.5 backdrop-blur-md transition hover:border-festive-gold"
           >
-            <div className="mb-3 inline-flex h-11 w-11 items-center justify-center rounded-xl bg-festive-pine text-white shadow-lg shadow-festive-pine/25">
-              <KeyRound className="h-5 w-5" />
-            </div>
-            <h2 className="text-lg font-bold text-white">{t('home.joinGroup')}</h2>
-            <p className="mt-1 text-xs sm:text-sm text-slate-300">{t('home.joinGroupDesc')}</p>
-          </button>
+            <Avatar
+              avatarUrl={user?.avatarUrl}
+              name={user?.displayName}
+              size="sm"
+              className="!h-full !w-full !border-0"
+            />
+          </Link>
         </div>
-      </motion.section>
+      </div>
 
-      {/* My Groups List */}
-      <section className="space-y-3">
-        <h2 className="text-lg font-bold text-white">
-          {t('home.myGroups', { count: groups.length })}
-        </h2>
+      {/* === CENTER HERO: DYNAMIC 3D GIFT BOX === */}
+      <div className="flex flex-1 flex-col items-center justify-center py-4">
+        <div className="relative flex flex-col items-center">
+          <GiftBox3D
+            state={giftState}
+            size={146}
+            onTap={() => {
+              if (!ceremony) {
+                setGiftState('charging');
+                window.setTimeout(() => setGiftState((s) => (s === 'charging' ? 'idle' : s)), 420);
+              }
+            }}
+          />
 
-        {loadError ? (
-          <div
-            role="alert"
-            className="glass-card flex flex-col items-center gap-3 rounded-3xl border border-festive-red/40 bg-festive-red/10 p-6 text-center sm:p-8"
-          >
-            <div className="flex h-11 w-11 items-center justify-center rounded-2xl border border-festive-red/40 bg-festive-red/15 text-festive-red">
-              <AlertTriangle className="h-5 w-5" />
-            </div>
-            <p className="max-w-md text-sm font-medium text-rose-100">{loadError}</p>
-            <button
-              type="button"
-              onClick={() => void loadGroups()}
-              className="inline-flex items-center gap-2 rounded-xl bg-festive-gold px-4 py-2 text-xs font-bold text-winter-950 transition hover:brightness-105"
-            >
-              <RefreshCw className="h-3.5 w-3.5" />
-              <span>{t('dashboard.retry')}</span>
-            </button>
-          </div>
-        ) : groups.length === 0 ? (
-          <div className="glass-card rounded-3xl p-8 text-center">
-            <div aria-hidden="true" className="mx-auto mb-3 text-4xl">
-              🎄
-            </div>
-            <p className="text-sm font-medium text-slate-200">{t('home.emptyTitle')}</p>
-            <p className="mt-1 text-xs text-slate-400">{t('home.emptyDesc')}</p>
-          </div>
-        ) : (
-          <div className="grid gap-4 sm:grid-cols-2">
-            {groups.map((g) => (
-              <Link
-                key={g.id}
-                to={`/groups/${g.id}`}
-                className="glass-card block rounded-2xl p-5 transition hover:border-festive-gold/45 hover:-translate-y-0.5"
+          <AnimatePresence mode="wait">
+            {ceremony ? (
+              /* === GIFT OPENED CEREMONY VIEW (Sketch Screen #2) === */
+              <motion.div
+                key="ceremony"
+                initial={{ opacity: 0, y: 20, scale: 0.94 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.45, delay: 0.2 }}
+                className="mt-2 w-full max-w-xs space-y-3 text-center"
               >
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <h3 className="text-base font-bold text-white">{g.title}</h3>
-                      {g.isOrganizer && (
-                        <span
-                          title={t('home.organizerBadge')}
-                          aria-label={t('home.organizerBadge')}
-                          className="inline-flex items-center gap-1 rounded-md bg-festive-gold/15 px-1.5 py-0.5 text-[10px] font-semibold text-festive-gold"
+                <div className="inline-flex items-center gap-1.5 rounded-full border border-festive-gold/40 bg-festive-gold/15 px-3 py-1 text-[11px] font-bold text-festive-gold">
+                  <Sparkles className="h-3.5 w-3.5" />
+                  <span>
+                    {ceremony.mode === 'created'
+                      ? t('home.ceremonyCreatedBadge', { defaultValue: 'Ты стал организатором!' })
+                      : t('home.ceremonyJoinedBadge', { defaultValue: 'Подарок открыт!' })}
+                  </span>
+                </div>
+
+                {ceremony.title && (
+                  <h2 className="text-xl font-extrabold text-white">{ceremony.title}</h2>
+                )}
+
+                {ceremony.mode === 'created' && ceremony.inviteCode && (
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyInviteCode(ceremony.inviteCode!)}
+                    className="mx-auto inline-flex items-center gap-2 rounded-2xl border border-festive-gold/45 bg-winter-950/80 px-4 py-2 font-mono text-sm font-extrabold tracking-wider text-festive-gold shadow-lg"
+                  >
+                    <span>{ceremony.inviteCode}</span>
+                    {copiedCode ? (
+                      <Check className="h-4 w-4 text-emerald-400" />
+                    ) : (
+                      <Copy className="h-4 w-4" />
+                    )}
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('success');
+                    navigate(`/groups/${ceremony.groupId}`);
+                  }}
+                  className="flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-festive-gold via-amber-300 to-festive-gold py-3.5 text-sm font-extrabold text-winter-950 shadow-[0_10px_28px_-6px_rgba(245,196,81,0.65)] transition hover:brightness-105 active:scale-[0.98]"
+                >
+                  <span>{t('home.enterGroupBtn', { defaultValue: 'Перейти в группу' })}</span>
+                  <ArrowRight className="h-4 w-4" />
+                </button>
+              </motion.div>
+            ) : (
+              /* === DEFAULT START MENU: STRICTLY 2 PRIMARY BUTTONS === */
+              <motion.div
+                key="actions"
+                initial={{ opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -12 }}
+                className="w-full max-w-sm space-y-3"
+              >
+                <div className="text-center">
+                  <h1 className="text-xl font-extrabold tracking-tight text-white">
+                    {t('home.heroTitle', { defaultValue: 'Тайный Санта' })}
+                  </h1>
+                  <p className="mt-1 text-xs text-slate-400">
+                    {t('home.heroHint', {
+                      defaultValue: 'Покрути подарок или начни игру с друзьями',
+                    })}
+                  </p>
+                </div>
+
+                {/* The 2 Primary Buttons */}
+                <div className="grid grid-cols-2 gap-3 pt-1">
+                  <button
+                    type="button"
+                    onClick={openCreateModal}
+                    className="group flex flex-col items-center justify-center gap-2 rounded-3xl border border-festive-gold/40 bg-gradient-to-b from-[#b91c30] to-[#7c1220] px-3 py-4 text-center shadow-[0_12px_28px_-8px_rgba(185,28,48,0.65)] transition hover:brightness-110 active:scale-[0.97]"
+                  >
+                    <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-white/15 text-amber-200 shadow-inner">
+                      <Plus className="h-5 w-5" />
+                    </span>
+                    <span className="text-xs font-extrabold text-white">
+                      {t('home.createGroup')}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={toggleJoinPanel}
+                    className={`group flex flex-col items-center justify-center gap-2 rounded-3xl border px-3 py-4 text-center transition active:scale-[0.97] ${
+                      joinExpanded
+                        ? 'border-festive-gold/60 bg-winter-800/95 shadow-[0_10px_24px_-8px_rgba(245,196,81,0.35)]'
+                        : 'border-white/15 bg-winter-900/80 hover:border-festive-pine/60'
+                    }`}
+                  >
+                    <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-festive-pine/20 text-emerald-300 shadow-inner">
+                      <KeyRound className="h-5 w-5" />
+                    </span>
+                    <span className="text-xs font-extrabold text-white">
+                      {t('home.joinGroup')}
+                    </span>
+                  </button>
+                </div>
+
+                {/* Inline Expandable Code Input right below the 2 buttons (matching bottom-left sketch!) */}
+                <AnimatePresence>
+                  {joinExpanded && (
+                    <motion.form
+                      initial={{ opacity: 0, height: 0 }}
+                      animate={{ opacity: 1, height: 'auto' }}
+                      exit={{ opacity: 0, height: 0 }}
+                      onSubmit={handleJoin}
+                      className="overflow-hidden"
+                    >
+                      <div className="glass-card mt-1 space-y-2.5 rounded-3xl p-4">
+                        <label
+                          htmlFor={joinCodeInputId}
+                          className="block text-[11px] font-semibold text-slate-300"
                         >
-                          <Crown className="h-3 w-3" />
-                        </span>
+                          {t('home.joinCodeLabel')}
+                        </label>
+                        {joinError && (
+                          <div
+                            role="alert"
+                            className="rounded-xl border border-festive-red/40 bg-festive-red/15 px-3 py-2 text-xs text-rose-200"
+                          >
+                            {joinError}
+                          </div>
+                        )}
+                        <div className="flex gap-2">
+                          <input
+                            id={joinCodeInputId}
+                            type="text"
+                            required
+                            autoFocus
+                            value={joinCode}
+                            onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
+                            placeholder="MC-XXXXX"
+                            className="flex-1 rounded-2xl border border-white/15 bg-winter-950/85 px-3.5 py-2.5 text-center font-mono text-sm font-extrabold tracking-widest text-festive-gold placeholder:text-slate-600 focus:border-festive-gold focus:outline-none"
+                          />
+                          <button
+                            type="submit"
+                            disabled={joining}
+                            className="inline-flex items-center justify-center gap-1.5 rounded-2xl bg-festive-pine px-4 py-2.5 text-xs font-extrabold text-white transition hover:brightness-110 disabled:opacity-55"
+                          >
+                            {joining ? (
+                              <Loader2 className="h-4 w-4 animate-spin" />
+                            ) : (
+                              <ArrowRight className="h-4 w-4" />
+                            )}
+                          </button>
+                        </div>
+                      </div>
+                    </motion.form>
+                  )}
+                </AnimatePresence>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
+      </div>
+
+      {/* === COMPACT MY GROUPS LIST (For returning players, clean below fold) === */}
+      {!ceremony && (groups.length > 0 || loadError) && (
+        <section className="mt-2 space-y-2.5 pb-2">
+          <div className="flex items-center justify-between px-1">
+            <h2 className="text-xs font-bold uppercase tracking-wider text-slate-400">
+              {t('home.myGroups', { count: groups.length })}
+            </h2>
+          </div>
+
+          {loadError ? (
+            <div className="glass-card flex items-center justify-between gap-2 rounded-2xl border-festive-red/40 p-3 text-xs text-rose-200">
+              <span>{loadError}</span>
+              <button
+                type="button"
+                onClick={() => void loadGroups()}
+                className="rounded-xl bg-festive-gold px-2.5 py-1.5 font-bold text-winter-950"
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          ) : loadingGroups ? null : (
+            <div className="space-y-2">
+              {groups.map((g) => (
+                <Link
+                  key={g.id}
+                  to={`/groups/${g.id}`}
+                  className="glass-card flex items-center justify-between gap-3 rounded-2xl px-4 py-3 transition hover:border-festive-gold/45 active:scale-[0.99]"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5">
+                      <span className="truncate text-sm font-bold text-white">{g.title}</span>
+                      {g.isOrganizer && (
+                        <Crown className="h-3.5 w-3.5 shrink-0 text-festive-gold" />
                       )}
                     </div>
-                    <p className="mt-0.5 font-mono text-xs text-slate-400">{g.inviteCode}</p>
+                    <div className="mt-0.5 flex items-center gap-2 text-[11px] text-slate-400">
+                      <span className="font-mono text-festive-gold/80">{g.inviteCode}</span>
+                      <span>·</span>
+                      <span className="inline-flex items-center gap-1">
+                        <Users className="h-3 w-3" />
+                        {g.memberCount}
+                      </span>
+                      <span>·</span>
+                      <span>{formatMoney(g.budgetAmount, g.currency, i18n.language)}</span>
+                    </div>
                   </div>
-                  {statusBadge(g.status)}
-                </div>
-
-                <div className="mt-4 flex flex-wrap items-center gap-3 text-xs text-slate-300">
-                  <span className="inline-flex items-center gap-1 rounded-lg bg-winter-950/60 px-2.5 py-1">
-                    <Gift className="h-3.5 w-3.5 text-festive-gold" />
-                    {formatMoney(g.budgetAmount, g.currency, i18n.language)}
-                  </span>
-                  <span className="inline-flex items-center gap-1 rounded-lg bg-winter-950/60 px-2.5 py-1">
-                    <Users className="h-3.5 w-3.5 text-sky-300" />
-                    {g.memberCount}
-                  </span>
-                  <span className="inline-flex items-center gap-1 rounded-lg bg-winter-950/60 px-2.5 py-1">
-                    <Calendar className="h-3.5 w-3.5 text-festive-pine" />
-                    {new Date(g.eventDate).toLocaleDateString(dateLocale)}
-                  </span>
-                </div>
-              </Link>
-            ))}
-          </div>
-        )}
-      </section>
-
-      {/* Create Group Modal */}
-      {createOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
-          onClick={(e) => {
-            if (e.target === e.currentTarget && !creating) {
-              setCreateOpen(false);
-            }
-          }}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby={createTitleId}
-            className="glass-card w-full max-w-md rounded-3xl p-6 max-h-[92dvh] overflow-y-auto"
-          >
-            <div className="flex items-center justify-between">
-              <h2 id={createTitleId} className="text-lg font-extrabold text-white">
-                {t('home.createModalTitle')}
-              </h2>
-              <button
-                type="button"
-                disabled={creating}
-                aria-label={t('profile.cancel')}
-                onClick={() => setCreateOpen(false)}
-                className="rounded-lg p-1 text-slate-400 transition hover:bg-white/10 hover:text-white disabled:opacity-40"
-              >
-                <X className="h-5 w-5" />
-              </button>
+                  <ArrowRight className="h-4 w-4 shrink-0 text-slate-400" />
+                </Link>
+              ))}
             </div>
+          )}
+        </section>
+      )}
 
-            {createError && (
-              <div
-                role="alert"
-                className="mt-3 rounded-xl border border-festive-red/40 bg-festive-red/15 px-3 py-2 text-xs text-rose-200"
-              >
-                {createError}
-              </div>
-            )}
-
-            <form onSubmit={handleCreate} className="mt-4 space-y-4">
-              <div>
-                <label
-                  htmlFor={groupTitleInputId}
-                  className="mb-1 block text-xs font-medium text-slate-300"
+      {/* === CREATE GROUP BOTTOM SHEET MODAL === */}
+      <AnimatePresence>
+        {createOpen && (
+          <div
+            className="fixed inset-0 z-50 flex items-end justify-center bg-black/75 p-3 backdrop-blur-sm sm:items-center"
+            onClick={(e) => {
+              if (e.target === e.currentTarget && !creating) setCreateOpen(false);
+            }}
+          >
+            <motion.div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby={createTitleId}
+              initial={{ opacity: 0, y: 40 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 40 }}
+              className="glass-card w-full max-w-md rounded-3xl p-5 max-h-[90dvh] overflow-y-auto"
+            >
+              <div className="flex items-center justify-between">
+                <div>
+                  <h2 id={createTitleId} className="text-base font-extrabold text-white">
+                    {t('home.createModalTitle')}
+                  </h2>
+                  <p className="text-[11px] text-festive-gold">
+                    {t('home.organizerRoleHint', {
+                      defaultValue: 'Вы станете организатором и ведущим игры',
+                    })}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={creating}
+                  onClick={() => setCreateOpen(false)}
+                  aria-label={t('profile.cancel')}
+                  className="rounded-xl p-1.5 text-slate-400 hover:bg-white/10 hover:text-white"
                 >
-                  {t('home.groupTitleLabel')}
-                </label>
-                <input
-                  id={groupTitleInputId}
-                  type="text"
-                  required
-                  minLength={2}
-                  maxLength={80}
-                  value={title}
-                  onChange={(e) => setTitle(e.target.value)}
-                  placeholder={t('home.groupTitlePlaceholder')}
-                  className="w-full rounded-xl border border-white/15 bg-winter-950/70 px-3.5 py-2.5 text-sm text-white focus:border-festive-gold focus:outline-none"
-                />
+                  <X className="h-5 w-5" />
+                </button>
               </div>
 
-              <div className="grid grid-cols-3 gap-2">
-                <div className="col-span-2">
-                  <label
-                    htmlFor={budgetInputId}
-                    className="mb-1 block text-xs font-medium text-slate-300"
-                  >
-                    {t('home.budgetLabel')}
+              {createError && (
+                <div
+                  role="alert"
+                  className="mt-3 rounded-xl border border-festive-red/40 bg-festive-red/15 px-3 py-2 text-xs text-rose-200"
+                >
+                  {createError}
+                </div>
+              )}
+
+              <form onSubmit={handleCreate} className="mt-4 space-y-3.5">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-300">
+                    {t('home.groupTitleLabel')}
                   </label>
                   <input
-                    id={budgetInputId}
-                    type="number"
-                    inputMode="numeric"
+                    type="text"
                     required
-                    min={100}
-                    max={10000000}
-                    step={1}
-                    value={budgetAmount}
-                    onChange={(e) => setBudgetAmount(e.target.value)}
-                    className="w-full rounded-xl border border-white/15 bg-winter-950/70 px-3.5 py-2.5 text-sm text-white focus:border-festive-gold focus:outline-none"
+                    minLength={2}
+                    maxLength={80}
+                    value={title}
+                    onChange={(e) => setTitle(e.target.value)}
+                    placeholder={t('home.groupTitlePlaceholder')}
+                    className="w-full rounded-xl border border-white/15 bg-winter-950/75 px-3.5 py-2.5 text-sm text-white focus:border-festive-gold focus:outline-none"
                   />
                 </div>
-                <div>
-                  <label
-                    htmlFor={currencyInputId}
-                    className="mb-1 block text-xs font-medium text-slate-300"
-                  >
-                    {t('home.currencyLabel')}
-                  </label>
-                  <select
-                    id={currencyInputId}
-                    value={currency}
-                    onChange={(e) => setCurrency(e.target.value as Currency)}
-                    className="w-full rounded-xl border border-white/15 bg-winter-950/70 px-3.5 py-2.5 text-sm text-white focus:border-festive-gold focus:outline-none"
-                  >
-                    <option value="KZT">₸ KZT</option>
-                    <option value="RUB">₽ RUB</option>
-                    <option value="USD">$ USD</option>
-                  </select>
+
+                <div className="grid grid-cols-3 gap-2">
+                  <div className="col-span-2">
+                    <label className="mb-1 block text-xs font-medium text-slate-300">
+                      {t('home.budgetLabel')}
+                    </label>
+                    <input
+                      type="number"
+                      inputMode="numeric"
+                      required
+                      min={100}
+                      max={10000000}
+                      step={1}
+                      value={budgetAmount}
+                      onChange={(e) => setBudgetAmount(e.target.value)}
+                      className="w-full rounded-xl border border-white/15 bg-winter-950/75 px-3.5 py-2.5 text-sm text-white focus:border-festive-gold focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-slate-300">
+                      {t('home.currencyLabel')}
+                    </label>
+                    <select
+                      value={currency}
+                      onChange={(e) => setCurrency(e.target.value as Currency)}
+                      className="w-full rounded-xl border border-white/15 bg-winter-950/75 px-3 py-2.5 text-sm text-white focus:border-festive-gold focus:outline-none"
+                    >
+                      <option value="KZT">₸ KZT</option>
+                      <option value="RUB">₽ RUB</option>
+                      <option value="USD">$ USD</option>
+                    </select>
+                  </div>
                 </div>
-              </div>
 
-              <div>
-                <label
-                  htmlFor={drawAtInputId}
-                  className="mb-1 block text-xs font-medium text-slate-300"
-                >
-                  {t('home.drawAtLabel')}
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-slate-300">
+                      {t('home.drawAtLabel')}
+                    </label>
+                    <input
+                      type="datetime-local"
+                      required
+                      value={drawAt}
+                      onChange={(e) => setDrawAt(e.target.value)}
+                      className="w-full rounded-xl border border-white/15 bg-winter-950/75 px-3 py-2 text-xs text-white focus:border-festive-gold focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-slate-300">
+                      {t('home.eventDateLabel')}
+                    </label>
+                    <input
+                      type="datetime-local"
+                      required
+                      min={drawAt}
+                      value={eventDate}
+                      onChange={(e) => setEventDate(e.target.value)}
+                      className="w-full rounded-xl border border-white/15 bg-winter-950/75 px-3 py-2 text-xs text-white focus:border-festive-gold focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                <label className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-white/10 bg-winter-950/55 p-3 text-xs text-slate-200">
+                  <input
+                    type="checkbox"
+                    checked={allowAnonymousDelivery}
+                    onChange={(e) => setAllowAnonymousDelivery(e.target.checked)}
+                    className="h-4 w-4 accent-festive-gold"
+                  />
+                  <span>{t('home.allowDeliveryLabel')}</span>
                 </label>
-                <input
-                  id={drawAtInputId}
-                  type="datetime-local"
-                  required
-                  value={drawAt}
-                  onChange={(e) => setDrawAt(e.target.value)}
-                  className="w-full rounded-xl border border-white/15 bg-winter-950/70 px-3.5 py-2.5 text-sm text-white focus:border-festive-gold focus:outline-none"
-                />
-              </div>
 
-              <div>
-                <label
-                  htmlFor={eventDateInputId}
-                  className="mb-1 block text-xs font-medium text-slate-300"
+                <button
+                  type="submit"
+                  disabled={creating}
+                  className="flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-festive-red to-rose-600 py-3.5 text-sm font-extrabold text-white shadow-lg shadow-festive-red/30 transition hover:brightness-110 disabled:opacity-55"
                 >
-                  {t('home.eventDateLabel')}
-                </label>
-                <input
-                  id={eventDateInputId}
-                  type="datetime-local"
-                  required
-                  min={drawAt}
-                  value={eventDate}
-                  onChange={(e) => setEventDate(e.target.value)}
-                  className="w-full rounded-xl border border-white/15 bg-winter-950/70 px-3.5 py-2.5 text-sm text-white focus:border-festive-gold focus:outline-none"
-                />
-              </div>
-
-              <label
-                htmlFor={allowDeliveryInputId}
-                className="flex items-center gap-2.5 rounded-xl border border-white/10 bg-winter-950/50 p-3 text-xs text-slate-200 cursor-pointer"
-              >
-                <input
-                  id={allowDeliveryInputId}
-                  type="checkbox"
-                  checked={allowAnonymousDelivery}
-                  onChange={(e) => setAllowAnonymousDelivery(e.target.checked)}
-                  className="h-4 w-4 accent-festive-gold"
-                />
-                <span>{t('home.allowDeliveryLabel')}</span>
-              </label>
-
-              <button
-                type="submit"
-                disabled={creating}
-                className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-festive-red to-rose-600 py-3 text-sm font-bold text-white transition hover:brightness-110 disabled:opacity-60"
-              >
-                {creating && <Loader2 className="h-4 w-4 animate-spin" />}
-                <span>{t('home.createSubmit')}</span>
-              </button>
-            </form>
+                  {creating && <Loader2 className="h-4 w-4 animate-spin" />}
+                  <span>{t('home.createSubmit')}</span>
+                </button>
+              </form>
+            </motion.div>
           </div>
-        </div>
-      )}
-
-      {/* Join Group Modal */}
-      {joinOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
-          onClick={(e) => {
-            if (e.target === e.currentTarget && !joining) {
-              setJoinOpen(false);
-            }
-          }}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby={joinTitleId}
-            className="glass-card w-full max-w-sm rounded-3xl p-6"
-          >
-            <div className="flex items-center justify-between">
-              <h2 id={joinTitleId} className="text-lg font-extrabold text-white">
-                {t('home.joinModalTitle')}
-              </h2>
-              <button
-                type="button"
-                disabled={joining}
-                aria-label={t('profile.cancel')}
-                onClick={() => setJoinOpen(false)}
-                className="rounded-lg p-1 text-slate-400 transition hover:bg-white/10 hover:text-white disabled:opacity-40"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
-            {joinError && (
-              <div
-                role="alert"
-                className="mt-3 rounded-xl border border-festive-red/40 bg-festive-red/15 px-3 py-2 text-xs text-rose-200"
-              >
-                {joinError}
-              </div>
-            )}
-
-            <form onSubmit={handleJoin} className="mt-4 space-y-4">
-              <div>
-                <label
-                  htmlFor={joinCodeInputId}
-                  className="mb-1 block text-xs font-medium text-slate-300"
-                >
-                  {t('home.joinCodeLabel')}
-                </label>
-                <input
-                  id={joinCodeInputId}
-                  type="text"
-                  required
-                  value={joinCode}
-                  onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
-                  placeholder="MC-XXXXX"
-                  className="w-full rounded-xl border border-white/15 bg-winter-950/70 px-3.5 py-3 text-center font-mono text-base font-bold tracking-wider text-festive-gold placeholder:text-slate-600 focus:border-festive-gold focus:outline-none"
-                />
-              </div>
-
-              <button
-                type="submit"
-                disabled={joining}
-                className="flex w-full items-center justify-center gap-2 rounded-xl bg-festive-pine py-3 text-sm font-bold text-white transition hover:brightness-110 disabled:opacity-60"
-              >
-                {joining && <Loader2 className="h-4 w-4 animate-spin" />}
-                <span>{t('home.joinSubmit')}</span>
-              </button>
-            </form>
-          </div>
-        </div>
-      )}
+        )}
+      </AnimatePresence>
     </div>
   );
 }

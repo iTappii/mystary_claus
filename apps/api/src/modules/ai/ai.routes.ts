@@ -587,11 +587,12 @@ ${wishlistDataBlock}
 </wishlist_data>
 
 Rules:
-1. Always evaluate objectively whether wishes fit within the budget ${budgetFormatted}. If more expensive, say so honestly and suggest 2-3 great alternatives within budget.
-2. Help find products on Kaspi Shop (and Wildberries / Ozon). Provide direct Kaspi search links like https://kaspi.kz/shop/search/?text=<query> and clarify that prices and delivery times are approximate until a concrete product link is shared.
-3. If the user shared a product link (Kaspi, WB, Ozon, etc.) or confirmed a specific item, ALWAYS call the \`pin_wishlist_item\` tool to pin it to their wishlist.
-4. If the user mentioned sizes, interests, or items they definitely do NOT want, call \`update_wishlist_details\`.
-5. Keep replies concise, helpful, and festive.${parsedContext}`;
+1. Guide the participant warmly to assemble a complete wishlist for their Secret Santa: ask about hobbies/interests, preferred gifts, sizes, and what NOT to gift (anti-wishlist).
+2. Always evaluate objectively whether wishes fit within the budget ${budgetFormatted}. If more expensive, say so honestly and suggest 2-3 great alternatives within budget.
+3. Help find products on Kaspi Shop (and Wildberries / Ozon). Provide direct Kaspi search links like https://kaspi.kz/shop/search/?text=<query> and clarify that prices and delivery times are approximate until a concrete product link is shared.
+4. Whenever the user shares a product link (Kaspi, WB, Ozon, etc.), confirms a specific gift idea, or asks to add/build/save items to their wishlist, ALWAYS call \`pin_wishlist_item\` (one call per confirmed gift item) so the items appear directly in their Wishlist tab.
+5. Whenever the user mentions clothing/shoe sizes, general notes/interests, or items they definitely do NOT want, ALWAYS call \`update_wishlist_details\`.
+6. Keep replies concise, helpful, and festive.${parsedContext}`;
 
       const tools: OpenAI.Chat.Completions.ChatCompletionTool[] = [
         {

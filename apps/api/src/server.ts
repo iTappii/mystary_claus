@@ -33,6 +33,7 @@ import {
   setNotificationLogger,
 } from './modules/notifications/notifications.service.js';
 import { registerRevealRoutes } from './modules/reveal/reveal.routes.js';
+import { registerDetectiveRoutes } from './modules/detective/detective.routes.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -166,6 +167,7 @@ export async function buildApp() {
   await registerDeliveryRoutes(app);
   await registerNotificationRoutes(app);
   await registerRevealRoutes(app);
+  await registerDetectiveRoutes(app);
 
   return app;
 }

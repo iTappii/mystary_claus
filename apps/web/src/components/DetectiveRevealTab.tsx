@@ -1,0 +1,1191 @@
+import { FormEvent, useCallback, useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { AnimatePresence, motion } from 'framer-motion';
+import {
+  Check,
+  CheckCircle2,
+  Crown,
+  HelpCircle,
+  Loader2,
+  Minus,
+  Plus,
+  Search,
+  Send,
+  Sparkles,
+  Trash2,
+  X,
+} from 'lucide-react';
+import type { DetectiveClueType } from '@mystery-claus/shared/constants';
+import { apiRequest, getLocalizedErrorMessage } from '../lib/api';
+import { triggerHaptic } from '../lib/telegram';
+import { Avatar } from './Avatar';
+import { ConfirmModal } from './ConfirmModal';
+import { RevealTab } from './RevealTab';
+
+interface DetectiveRoundDto {
+  id: string;
+  orderIndex: number;
+  title: string;
+  prompt: string;
+  clueType: DetectiveClueType;
+  createdAt: string;
+  receivedClue: {
+    content: string;
+    isAuto: boolean;
+    createdAt: string;
+  } | null;
+  mySubmittedClue: {
+    content: string;
+    updatedAt: string;
+  } | null;
+}
+
+interface SantaGuessDto {
+  id: string;
+  guessedMemberId: string;
+  guessedName: string;
+  guessedAvatarUrl: string | null;
+  isCorrect: boolean;
+  createdAt: string;
+}
+
+interface SuspectDto {
+  id: string;
+  displayName: string;
+  avatarUrl: string | null;
+}
+
+interface DetectiveStateDto {
+  status: 'OPEN' | 'DRAWN' | 'REVEALED';
+  isOrganizer: boolean;
+  guessAttemptsLimit: number;
+  attemptsUsed: number;
+  attemptsRemaining: number;
+  hasSolved: boolean;
+  solvedSanta: { displayName: string; avatarUrl: string | null } | null;
+  rounds: DetectiveRoundDto[];
+  myGuesses: SantaGuessDto[];
+  suspects: SuspectDto[];
+  organizerStats?: {
+    totalMembers: number;
+    solvedCount: number;
+    totalGuesses: number;
+    roundsCount: number;
+  };
+}
+
+interface DetectiveRevealTabProps {
+  groupId: string;
+  status: 'OPEN' | 'DRAWN' | 'REVEALED';
+  isOrganizer: boolean;
+  onRevealed: () => Promise<void>;
+}
+
+const BRANCH_SLOTS = [
+  { id: 0, x: 19, y: 24, rotate: -6 },
+  { id: 1, x: 81, y: 25, rotate: 5 },
+  { id: 2, x: 18, y: 76, rotate: 4 },
+  { id: 3, x: 82, y: 75, rotate: -5 },
+] as const;
+
+const CENTER_POS = { x: 50, y: 50 };
+
+function SantaHatSvg({ className = '' }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 110 92"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      className={className}
+      aria-hidden="true"
+    >
+      <defs>
+        <linearGradient id="santa-hat-red" x1="15" y1="10" x2="90" y2="75" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#ef4444" />
+          <stop offset="55%" stopColor="#c81e30" />
+          <stop offset="100%" stopColor="#881322" />
+        </linearGradient>
+        <linearGradient id="santa-hat-fur" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#ffffff" />
+          <stop offset="100%" stopColor="#e2e8f0" />
+        </linearGradient>
+      </defs>
+      {/* Draped red hat body */}
+      <path
+        d="M16 56C22 24 48 6 73 14C90 20 96 42 96 60C88 52 80 48 73 48C66 48 64 58 64 62L16 56Z"
+        fill="url(#santa-hat-red)"
+        stroke="#7f1d1d"
+        strokeWidth="1.5"
+      />
+      {/* Highlight fold */}
+      <path
+        d="M28 48C34 28 50 18 68 20"
+        stroke="rgba(255,255,255,0.28)"
+        strokeWidth="3.5"
+        strokeLinecap="round"
+      />
+      {/* Fluffy white fur brim */}
+      <rect
+        x="7"
+        y="48"
+        width="64"
+        height="17"
+        rx="8.5"
+        transform="rotate(9 7 48)"
+        fill="url(#santa-hat-fur)"
+        stroke="#cbd5e1"
+        strokeWidth="1.2"
+      />
+      {/* Hanging fluffy pom-pom */}
+      <circle cx="94" cy="64" r="11" fill="url(#santa-hat-fur)" stroke="#cbd5e1" strokeWidth="1.2" />
+      <circle cx="91" cy="61" r="3" fill="#ffffff" opacity="0.9" />
+    </svg>
+  );
+}
+
+export function DetectiveRevealTab({
+  groupId,
+  status,
+  isOrganizer,
+  onRevealed,
+}: DetectiveRevealTabProps) {
+  const { t } = useTranslation();
+
+  const [data, setData] = useState<DetectiveStateDto | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  // Interactive modals / inspect states
+  const [inspectedRound, setInspectedRound] = useState<DetectiveRoundDto | null>(null);
+  const [guessModalOpen, setGuessModalOpen] = useState(false);
+  const [guessingId, setGuessingId] = useState<string | null>(null);
+  const [guessFeedback, setGuessFeedback] = useState<{
+    type: 'correct' | 'wrong';
+    message: string;
+  } | null>(null);
+
+  // Santa clue draft state per roundId
+  const [clueDrafts, setClueDrafts] = useState<Record<string, string>>({});
+  const [savingClueId, setSavingClueId] = useState<string | null>(null);
+  const [savedClueId, setSavedClueId] = useState<string | null>(null);
+
+  // Organizer Game Master Panel state
+  const [newTitle, setNewTitle] = useState('');
+  const [newPrompt, setNewPrompt] = useState('');
+  const [newClueType, setNewClueType] = useState<DetectiveClueType>('SANTA_NOTE');
+  const [creatingRound, setCreatingRound] = useState(false);
+  const [updatingLimit, setUpdatingLimit] = useState(false);
+  const [deletingRoundId, setDeletingRoundId] = useState<string | null>(null);
+  const [confirmRevealOpen, setConfirmRevealOpen] = useState(false);
+  const [triggeringReveal, setTriggeringReveal] = useState(false);
+
+  const loadDetective = useCallback(async () => {
+    try {
+      const res = await apiRequest<DetectiveStateDto>(`/api/groups/${groupId}/detective`);
+      setData(res);
+      setError(null);
+      setClueDrafts((prev) => {
+        const next = { ...prev };
+        for (const r of res.rounds) {
+          if (r.mySubmittedClue && next[r.id] === undefined) {
+            next[r.id] = r.mySubmittedClue.content;
+          }
+        }
+        return next;
+      });
+    } catch (err) {
+      setError(getLocalizedErrorMessage(err, t, 'reveal.loadError'));
+    } finally {
+      setLoading(false);
+    }
+  }, [groupId, t]);
+
+  useEffect(() => {
+    void loadDetective();
+  }, [loadDetective, status]);
+
+  const handleCreateRound = async (
+    titleVal: string,
+    promptVal: string,
+    typeVal: DetectiveClueType,
+  ) => {
+    if (!titleVal.trim() || !promptVal.trim()) return;
+    setCreatingRound(true);
+    setError(null);
+    try {
+      await apiRequest(`/api/groups/${groupId}/detective/rounds`, {
+        method: 'POST',
+        body: JSON.stringify({
+          title: titleVal.trim(),
+          prompt: promptVal.trim(),
+          clueType: typeVal,
+        }),
+      });
+      setNewTitle('');
+      setNewPrompt('');
+      setNewClueType('SANTA_NOTE');
+      triggerHaptic('success');
+      await loadDetective();
+    } catch (err) {
+      setError(getLocalizedErrorMessage(err, t));
+    } finally {
+      setCreatingRound(false);
+    }
+  };
+
+  const handleSubmitCustomRound = async (e: FormEvent) => {
+    e.preventDefault();
+    await handleCreateRound(newTitle, newPrompt, newClueType);
+  };
+
+  const handleDeleteRound = async (roundId: string) => {
+    setDeletingRoundId(roundId);
+    try {
+      await apiRequest(`/api/groups/${groupId}/detective/rounds/${roundId}`, {
+        method: 'DELETE',
+      });
+      triggerHaptic('light');
+      await loadDetective();
+    } catch (err) {
+      setError(getLocalizedErrorMessage(err, t));
+    } finally {
+      setDeletingRoundId(null);
+    }
+  };
+
+  const handleChangeLimit = async (delta: number) => {
+    if (!data || updatingLimit) return;
+    const nextLimit = Math.max(1, Math.min(10, data.guessAttemptsLimit + delta));
+    if (nextLimit === data.guessAttemptsLimit) return;
+    setUpdatingLimit(true);
+    try {
+      await apiRequest(`/api/groups/${groupId}/detective/settings`, {
+        method: 'PATCH',
+        body: JSON.stringify({ guessAttemptsLimit: nextLimit }),
+      });
+      triggerHaptic('selection');
+      await loadDetective();
+    } catch (err) {
+      setError(getLocalizedErrorMessage(err, t));
+    } finally {
+      setUpdatingLimit(false);
+    }
+  };
+
+  const handleSubmitClue = async (roundId: string) => {
+    const text = (clueDrafts[roundId] || '').trim();
+    if (text.length < 2) return;
+    setSavingClueId(roundId);
+    setError(null);
+    try {
+      await apiRequest(`/api/groups/${groupId}/detective/rounds/${roundId}/clue`, {
+        method: 'POST',
+        body: JSON.stringify({ content: text }),
+      });
+      triggerHaptic('success');
+      setSavedClueId(roundId);
+      window.setTimeout(() => setSavedClueId(null), 2200);
+      await loadDetective();
+    } catch (err) {
+      setError(getLocalizedErrorMessage(err, t));
+    } finally {
+      setSavingClueId(null);
+    }
+  };
+
+  const handleGuessSuspect = async (suspect: SuspectDto) => {
+    setGuessingId(suspect.id);
+    setError(null);
+    try {
+      const res = await apiRequest<{
+        isCorrect: boolean;
+        attemptsRemaining: number;
+        solvedSanta: { displayName: string; avatarUrl: string | null } | null;
+      }>(`/api/groups/${groupId}/detective/guess`, {
+        method: 'POST',
+        body: JSON.stringify({ guessedMemberId: suspect.id }),
+      });
+
+      if (res.isCorrect) {
+        triggerHaptic('success');
+        setGuessFeedback({
+          type: 'correct',
+          message: t('detective.guessCorrect', {
+            name: suspect.displayName,
+            defaultValue: `Бинго! Дело раскрыто — твой Тайный Санта: ${suspect.displayName}!`,
+          }),
+        });
+        setGuessModalOpen(false);
+      } else {
+        triggerHaptic('error');
+        setGuessFeedback({
+          type: 'wrong',
+          message: t('detective.guessWrong', {
+            name: suspect.displayName,
+            remaining: res.attemptsRemaining,
+            defaultValue: `Не угадал! ${suspect.displayName} — не твой Санта. Осталось попыток: ${res.attemptsRemaining}`,
+          }),
+        });
+      }
+      await loadDetective();
+    } catch (err) {
+      setError(getLocalizedErrorMessage(err, t));
+    } finally {
+      setGuessingId(null);
+    }
+  };
+
+  const handleTriggerFinalReveal = async () => {
+    setTriggeringReveal(true);
+    try {
+      await apiRequest(`/api/groups/${groupId}/reveal`, { method: 'POST' });
+      triggerHaptic('success');
+      setConfirmRevealOpen(false);
+      await onRevealed();
+      await loadDetective();
+    } catch (err) {
+      setError(getLocalizedErrorMessage(err, t, 'reveal.triggerError'));
+      setConfirmRevealOpen(false);
+    } finally {
+      setTriggeringReveal(false);
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center py-16">
+        <Loader2 className="h-6 w-6 animate-spin text-festive-gold" />
+      </div>
+    );
+  }
+
+  const rounds = data?.rounds ?? [];
+  const boardRounds = rounds.slice(0, 4);
+  const extraRounds = rounds.slice(4);
+  const triedSuspectIds = new Set((data?.myGuesses ?? []).map((g) => g.guessedMemberId));
+  const solvedSanta = data?.solvedSanta ?? null;
+  const canGuess =
+    status === 'DRAWN' && !data?.hasSolved && (data?.attemptsRemaining ?? 0) > 0;
+
+  const presets: Array<{
+    label: string;
+    title: string;
+    prompt: string;
+    clueType: DetectiveClueType;
+  }> = [
+    {
+      label: t('detective.presetInitial', { defaultValue: '🔤 Первая буква имени' }),
+      title: t('detective.presetInitialTitle', { defaultValue: 'Первая буква имени' }),
+      prompt: t('detective.presetInitialPrompt', {
+        defaultValue: 'Авто-улика: с какой буквы начинается имя твоего Санты',
+      }),
+      clueType: 'AUTO_INITIAL',
+    },
+    {
+      label: t('detective.presetLength', { defaultValue: '🔢 Длина имени' }),
+      title: t('detective.presetLengthTitle', { defaultValue: 'Количество букв' }),
+      prompt: t('detective.presetLengthPrompt', {
+        defaultValue: 'Авто-улика: сколько букв в имени твоего Тайного Санты',
+      }),
+      clueType: 'AUTO_NAME_LENGTH',
+    },
+    {
+      label: t('detective.presetHobby', { defaultValue: '☕ Хобби / напиток' }),
+      title: t('detective.presetHobbyTitle', { defaultValue: 'Любимый ритуал' }),
+      prompt: t('detective.presetHobbyPrompt', {
+        defaultValue: 'Напиши загадочную подсказку про свой любимый напиток, фильм или хобби',
+      }),
+      clueType: 'SANTA_NOTE',
+    },
+    {
+      label: t('detective.presetSecret', { defaultValue: '🧩 Тайный факт' }),
+      title: t('detective.presetSecretTitle', { defaultValue: 'Тайный факт о Санте' }),
+      prompt: t('detective.presetSecretPrompt', {
+        defaultValue: 'Оставь факт о себе, по которому внимательный детектив сможет тебя узнать',
+      }),
+      clueType: 'SANTA_NOTE',
+    },
+  ];
+
+  const santaNoteRounds = rounds.filter((r) => r.clueType === 'SANTA_NOTE');
+
+  return (
+    <div className="space-y-4">
+      {error && (
+        <div
+          role="alert"
+          className="rounded-2xl border border-festive-red/40 bg-festive-red/15 px-3.5 py-2.5 text-xs text-rose-200"
+        >
+          {error}
+        </div>
+      )}
+
+      {guessFeedback && (
+        <motion.div
+          initial={{ opacity: 0, y: -8 }}
+          animate={{ opacity: 1, y: 0 }}
+          className={`flex items-center justify-between gap-2 rounded-2xl border px-3.5 py-2.5 text-xs font-semibold ${
+            guessFeedback.type === 'correct'
+              ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-100'
+              : 'border-festive-red/40 bg-festive-red/15 text-rose-100'
+          }`}
+        >
+          <span>{guessFeedback.message}</span>
+          <button
+            type="button"
+            onClick={() => setGuessFeedback(null)}
+            className="rounded-md p-0.5 opacity-75 hover:opacity-100"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </motion.div>
+      )}
+
+      {/* === NEW YEAR DETECTIVE CORKBOARD + WOODEN DESK === */}
+      <div className="relative pt-4">
+        {/* Santa Hat draped playfully on top-right corner */}
+        <SantaHatSvg className="pointer-events-none absolute -right-2 -top-2 z-40 h-20 w-24 drop-shadow-[0_10px_14px_rgba(0,0,0,0.65)]" />
+
+        {/* Wooden Frame */}
+        <div className="detective-wood-frame relative rounded-[24px] p-2.5">
+          {/* Subtle Holiday Fairy Lights along top frame */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-4 top-1 z-30 flex justify-between px-4"
+          >
+            {['#fde047', '#f87171', '#34d399', '#fbbf24', '#60a5fa', '#f87171'].map((color, i) => (
+              <span
+                key={i}
+                className="h-2 w-2 rounded-full"
+                style={{
+                  backgroundColor: color,
+                  boxShadow: `0 0 8px 2px ${color}`,
+                }}
+              />
+            ))}
+          </div>
+
+          {/* Corkboard Interior Canvas */}
+          <div className="detective-corkboard relative h-[310px] w-full overflow-hidden rounded-[16px]">
+            {/* Decorative Background Sticky Notes & Taped Clippings for Atmosphere */}
+            <div
+              aria-hidden="true"
+              className="detective-sticky pointer-events-none absolute left-[35%] top-[10%] h-12 w-12 -rotate-6 rounded-[2px] p-1.5 opacity-85"
+            >
+              <span className="block h-1.5 w-1.5 mx-auto rounded-full bg-red-600 shadow" />
+              <p className="mt-1 text-center font-mono text-[8px] font-bold text-amber-950/75">
+                2026
+              </p>
+              <p className="text-center text-[10px]">❄️</p>
+            </div>
+
+            <div
+              aria-hidden="true"
+              className="detective-sticky pointer-events-none absolute bottom-[10%] left-[37%] h-14 w-14 rotate-3 rounded-[2px] p-1.5 opacity-90"
+            >
+              <span className="block h-1.5 w-1.5 mx-auto rounded-full bg-red-600 shadow" />
+              <p className="mt-1 text-center font-mono text-[7px] font-extrabold uppercase tracking-tighter text-red-900/80">
+                TOP SECRET
+              </p>
+              <div className="mt-1 space-y-0.5 opacity-40">
+                <div className="h-0.5 w-full bg-amber-950" />
+                <div className="h-0.5 w-3/4 bg-amber-950" />
+              </div>
+            </div>
+
+            <div
+              aria-hidden="true"
+              className="detective-paper pointer-events-none absolute right-[32%] top-[14%] h-10 w-10 rotate-12 rounded-[2px] p-1 opacity-75"
+            >
+              <span className="block h-1.5 w-1.5 mx-auto rounded-full bg-red-600" />
+              <p className="mt-1 text-center text-[10px]">🎄</p>
+            </div>
+
+            <div
+              aria-hidden="true"
+              className="detective-paper pointer-events-none absolute bottom-[12%] right-[33%] h-10 w-11 -rotate-6 rounded-[2px] p-1 opacity-80"
+            >
+              <span className="block h-1.5 w-1.5 mx-auto rounded-full bg-red-600" />
+              <p className="mt-1 text-center font-mono text-[7px] font-bold text-slate-700">
+                CLUE
+              </p>
+            </div>
+
+            {/* Red Detective Strings (SVG connecting all main branches + center dossier) */}
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 100 100"
+              preserveAspectRatio="none"
+              className="pointer-events-none absolute inset-0 z-10 h-full w-full"
+            >
+              {/* Cross-branch investigation web */}
+              <line x1="19" y1="24" x2="81" y2="25" stroke="#dc2626" strokeWidth="0.6" strokeOpacity="0.65" />
+              <line x1="19" y1="24" x2="18" y2="76" stroke="#dc2626" strokeWidth="0.55" strokeOpacity="0.55" />
+              <line x1="81" y1="25" x2="82" y2="75" stroke="#dc2626" strokeWidth="0.55" strokeOpacity="0.55" />
+              <line x1="18" y1="76" x2="82" y2="75" stroke="#dc2626" strokeWidth="0.6" strokeOpacity="0.65" />
+
+              {/* Main red strings from each branch directly to Center Secret Santa Dossier */}
+              {BRANCH_SLOTS.map((slot, idx) => {
+                const hasClue = Boolean(boardRounds[idx]?.receivedClue);
+                return (
+                  <line
+                    key={slot.id}
+                    x1={slot.x}
+                    y1={slot.y}
+                    x2={CENTER_POS.x}
+                    y2={CENTER_POS.y}
+                    stroke={hasClue ? '#ef4444' : '#991b1b'}
+                    strokeWidth={hasClue ? '0.95' : '0.65'}
+                    strokeDasharray={hasClue ? undefined : '2 1.5'}
+                    strokeOpacity={hasClue ? 0.92 : 0.65}
+                  />
+                );
+              })}
+            </svg>
+
+            {/* 4 Main Investigation Branch Clue Sheets (Large Paper Sheets with big '?' or Unlocked Clue) */}
+            {BRANCH_SLOTS.map((slot, idx) => {
+              const round = boardRounds[idx];
+              const clue = round?.receivedClue;
+              const isUnlocked = Boolean(clue);
+
+              return (
+                <motion.button
+                  key={slot.id}
+                  type="button"
+                  whileHover={{ scale: 1.05, zIndex: 35 }}
+                  whileTap={{ scale: 0.96 }}
+                  onClick={() => {
+                    if (round) {
+                      triggerHaptic('light');
+                      setInspectedRound(round);
+                    }
+                  }}
+                  style={{
+                    left: `${slot.x}%`,
+                    top: `${slot.y}%`,
+                    transform: `translate(-50%, -50%) rotate(${slot.rotate}deg)`,
+                  }}
+                  className={`detective-paper absolute z-20 flex h-[92px] w-[86px] flex-col items-center justify-between rounded-[4px] p-2 text-center transition ${
+                    round ? 'cursor-pointer' : 'cursor-default opacity-90'
+                  }`}
+                >
+                  {/* Glossy 3D Red Pushpin */}
+                  <span
+                    aria-hidden="true"
+                    className="h-3 w-3 -mt-3 rounded-full border border-red-900 bg-gradient-to-br from-red-400 via-red-600 to-red-800 shadow-[0_2px_4px_rgba(0,0,0,0.6)]"
+                  />
+
+                  {isUnlocked && round ? (
+                    <div className="flex flex-1 flex-col items-center justify-center overflow-hidden">
+                      <span className="text-[8px] font-extrabold uppercase tracking-wider text-red-700 line-clamp-1">
+                        #{round.orderIndex} {round.title}
+                      </span>
+                      <p className="mt-1 text-[9.5px] font-bold leading-tight text-slate-900 line-clamp-3">
+                        {clue!.content}
+                      </p>
+                    </div>
+                  ) : round ? (
+                    <div className="flex flex-1 flex-col items-center justify-center">
+                      <span className="text-[8px] font-extrabold uppercase text-amber-800 line-clamp-1">
+                        #{round.orderIndex} {round.title}
+                      </span>
+                      <span className="mt-0.5 font-serif text-2xl font-black text-red-800/80">
+                        ?
+                      </span>
+                      <span className="text-[7.5px] font-semibold text-slate-600">
+                        {t('detective.waitingClueShort', { defaultValue: 'Ждём улику' })}
+                      </span>
+                    </div>
+                  ) : (
+                    <div className="flex flex-1 flex-col items-center justify-center">
+                      <span className="font-serif text-3xl font-black text-slate-800/80">?</span>
+                      <span className="text-[7.5px] font-semibold uppercase tracking-wide text-slate-500">
+                        {t('detective.branchLabel', { num: idx + 1, defaultValue: `Улика #${idx + 1}` })}
+                      </span>
+                    </div>
+                  )}
+                </motion.button>
+              );
+            })}
+
+            {/* Center Focal Dossier Polaroid ("Who is my Secret Santa?") */}
+            <motion.button
+              type="button"
+              whileHover={{ scale: 1.04 }}
+              whileTap={{ scale: 0.96 }}
+              onClick={() => {
+                if (canGuess) {
+                  triggerHaptic('selection');
+                  setGuessModalOpen(true);
+                }
+              }}
+              style={{ left: '50%', top: '50%', transform: 'translate(-50%, -50%)' }}
+              className={`detective-polaroid absolute z-30 flex h-[118px] w-[104px] flex-col items-center justify-between rounded-[6px] border-2 p-2 text-center ${
+                solvedSanta
+                  ? 'border-festive-gold shadow-[0_0_24px_rgba(245,196,81,0.55)]'
+                  : 'border-slate-200/85'
+              }`}
+            >
+              {/* Top Red Pushpin */}
+              <span
+                aria-hidden="true"
+                className="h-3.5 w-3.5 -mt-3.5 rounded-full border border-red-950 bg-gradient-to-br from-rose-400 via-red-600 to-red-900 shadow-[0_3px_6px_rgba(0,0,0,0.75)]"
+              />
+
+              {solvedSanta ? (
+                <div className="flex flex-1 flex-col items-center justify-center gap-1">
+                  <Avatar
+                    avatarUrl={solvedSanta.avatarUrl}
+                    name={solvedSanta.displayName}
+                    size="md"
+                    className="!h-11 !w-11 ring-2 ring-festive-gold"
+                  />
+                  <span className="max-w-[90px] truncate text-[10px] font-extrabold text-festive-gold">
+                    {solvedSanta.displayName}
+                  </span>
+                </div>
+              ) : (
+                <div className="flex flex-1 flex-col items-center justify-center">
+                  <div className="flex h-12 w-12 items-center justify-center rounded-full border border-dashed border-festive-gold/60 bg-festive-gold/10 text-festive-gold">
+                    <span className="font-serif text-3xl font-black">?</span>
+                  </div>
+                  <span className="mt-1.5 text-[9px] font-extrabold uppercase tracking-wide text-amber-100">
+                    {status === 'OPEN'
+                      ? t('detective.lockedCenter', { defaultValue: 'Досье закрыто' })
+                      : t('detective.guessCenter', { defaultValue: 'Кто Санта?' })}
+                  </span>
+                </div>
+              )}
+            </motion.button>
+          </div>
+        </div>
+
+        {/* Desk Surface Edge & Table Legs (matching user's sketch!) */}
+        <div aria-hidden="true" className="mx-3">
+          <div className="h-2.5 rounded-b-lg bg-gradient-to-b from-[#4a2811] to-[#291406] shadow-lg" />
+          <div className="flex justify-between px-6">
+            <div className="h-5 w-2.5 rounded-b bg-gradient-to-b from-[#3d200d] to-[#1a0d04]" />
+            <div className="h-5 w-2.5 rounded-b bg-gradient-to-b from-[#3d200d] to-[#1a0d04]" />
+          </div>
+        </div>
+      </div>
+
+      {/* Extra Clue Rounds (if organizer created 5-6 waves) */}
+      {extraRounds.length > 0 && (
+        <div className="grid grid-cols-2 gap-2">
+          {extraRounds.map((r) => (
+            <button
+              key={r.id}
+              type="button"
+              onClick={() => setInspectedRound(r)}
+              className="detective-paper rounded-xl p-2.5 text-left"
+            >
+              <span className="text-[10px] font-extrabold uppercase text-red-700">
+                #{r.orderIndex} {r.title}
+              </span>
+              <p className="mt-1 text-xs font-bold text-slate-900 line-clamp-2">
+                {r.receivedClue?.content || t('detective.waitingClueShort', { defaultValue: 'Ждём улику...' })}
+              </p>
+            </button>
+          ))}
+        </div>
+      )}
+
+      {/* === GAME STATUS & GUESSING CONTROLS === */}
+      {status === 'OPEN' ? (
+        <div className="glass-card rounded-3xl p-5 text-center space-y-2">
+          <HelpCircle className="mx-auto h-7 w-7 text-festive-gold" />
+          <h3 className="text-sm font-extrabold text-white">
+            {t('detective.preDrawTitle', { defaultValue: 'Расследование начнётся после жеребьёвки' })}
+          </h3>
+          <p className="text-xs leading-relaxed text-slate-300">
+            {t('detective.preDrawDesc', {
+              defaultValue:
+                'Как только организатор проведёт жеребьёвку, на детективном столе появятся улики от твоего Тайного Санты и откроются попытки на разгадку!',
+            })}
+          </p>
+        </div>
+      ) : status === 'DRAWN' ? (
+        <div className="space-y-3.5">
+          {/* Detective Guessing Action Card */}
+          <div className="glass-card rounded-3xl p-4 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Search className="h-4 w-4 text-festive-gold" />
+                <h3 className="text-sm font-extrabold text-white">
+                  {t('detective.yourInvestigation', { defaultValue: 'Твоё расследование' })}
+                </h3>
+              </div>
+              <span className="rounded-full border border-festive-gold/35 bg-festive-gold/10 px-2.5 py-0.5 text-[11px] font-bold text-festive-gold">
+                {t('detective.attemptsCounter', {
+                  remaining: data?.attemptsRemaining ?? 0,
+                  total: data?.guessAttemptsLimit ?? 3,
+                  defaultValue: `Попытки: ${data?.attemptsRemaining ?? 0} / ${data?.guessAttemptsLimit ?? 3}`,
+                })}
+              </span>
+            </div>
+
+            {data?.hasSolved && solvedSanta ? (
+              <div className="flex items-center gap-3 rounded-2xl border border-emerald-400/35 bg-emerald-500/15 p-3">
+                <Avatar avatarUrl={solvedSanta.avatarUrl} name={solvedSanta.displayName} size="md" />
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs font-extrabold text-emerald-200">
+                    🎉 {t('detective.solvedTitle', { defaultValue: 'Дело раскрыто!' })}
+                  </p>
+                  <p className="text-xs text-white">
+                    {t('detective.solvedDesc', {
+                      name: solvedSanta.displayName,
+                      defaultValue: `Ты верно вычислил своего Тайного Санту: ${solvedSanta.displayName}!`,
+                    })}
+                  </p>
+                </div>
+              </div>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  disabled={!canGuess}
+                  onClick={() => {
+                    triggerHaptic('selection');
+                    setGuessModalOpen(true);
+                  }}
+                  className="flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-festive-red to-rose-600 py-3 text-xs font-extrabold text-white shadow-lg shadow-festive-red/25 transition hover:brightness-110 active:scale-[0.99] disabled:opacity-45"
+                >
+                  <Search className="h-4 w-4" />
+                  <span>
+                    {canGuess
+                      ? t('detective.guessButton', { defaultValue: 'Угадать своего Тайного Санту' })
+                      : t('detective.outOfAttempts', {
+                          defaultValue: 'Попытки закончились — ждём ведущего',
+                        })}
+                  </span>
+                </button>
+
+                {(data?.myGuesses.length ?? 0) > 0 && (
+                  <div className="flex flex-wrap gap-1.5 pt-0.5">
+                    {data!.myGuesses.map((g) => (
+                      <span
+                        key={g.id}
+                        className="inline-flex items-center gap-1 rounded-full border border-rose-400/30 bg-rose-950/50 px-2.5 py-1 text-[10px] font-semibold text-rose-200 line-through"
+                      >
+                        <X className="h-3 w-3 text-festive-red no-underline" />
+                        <span>{g.guessedName}</span>
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+
+          {/* Your Duty as Secret Santa: Submit Clues for Published SANTA_NOTE Rounds */}
+          {santaNoteRounds.length > 0 && (
+            <div className="glass-card rounded-3xl p-4 space-y-3">
+              <div className="flex items-center gap-2">
+                <Sparkles className="h-4 w-4 text-festive-gold" />
+                <div>
+                  <h3 className="text-xs font-extrabold text-white">
+                    {t('detective.santaTasksTitle', {
+                      defaultValue: 'Оставь улики для своего получателя',
+                    })}
+                  </h3>
+                  <p className="text-[11px] text-slate-400">
+                    {t('detective.santaTasksDesc', {
+                      defaultValue:
+                        'Твой ответ анонимно появится на детективном столе человека, которому ты даришь подарок.',
+                    })}
+                  </p>
+                </div>
+              </div>
+
+              <div className="space-y-2.5">
+                {santaNoteRounds.map((r) => (
+                  <div
+                    key={r.id}
+                    className="rounded-2xl border border-white/10 bg-winter-950/60 p-3 space-y-2"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-festive-gold">
+                        #{r.orderIndex} {r.title}
+                      </span>
+                      {r.mySubmittedClue && (
+                        <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-300">
+                          <CheckCircle2 className="h-3 w-3" />
+                          <span>{t('detective.clueSent', { defaultValue: 'Отправлено' })}</span>
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[11px] text-slate-300">{r.prompt}</p>
+                    <div className="flex gap-1.5">
+                      <input
+                        type="text"
+                        value={clueDrafts[r.id] ?? ''}
+                        onChange={(e) =>
+                          setClueDrafts((prev) => ({ ...prev, [r.id]: e.target.value }))
+                        }
+                        placeholder={t('detective.clueInputPlaceholder', {
+                          defaultValue: 'Напиши загадочную подсказку...',
+                        })}
+                        className="flex-1 rounded-xl border border-white/15 bg-winter-900 px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:border-festive-gold focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        disabled={
+                          savingClueId === r.id || (clueDrafts[r.id] ?? '').trim().length < 2
+                        }
+                        onClick={() => void handleSubmitClue(r.id)}
+                        className="inline-flex items-center justify-center rounded-xl bg-festive-gold px-3 py-2 text-xs font-bold text-winter-950 transition hover:brightness-105 disabled:opacity-45"
+                      >
+                        {savingClueId === r.id ? (
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                        ) : savedClueId === r.id ? (
+                          <Check className="h-4 w-4" />
+                        ) : (
+                          <Send className="h-4 w-4" />
+                        )}
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      ) : null}
+
+      {/* === ORGANIZER GAME MASTER PANEL (ВЕДУЩИЙ ИГРЫ) === */}
+      {isOrganizer && status !== 'REVEALED' && (
+        <div className="rounded-3xl border border-[#b91c34]/50 bg-gradient-to-b from-[#43111c]/80 to-winter-950/90 p-4 space-y-4 shadow-xl">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Crown className="h-4 w-4 text-festive-gold" />
+              <h3 className="text-sm font-extrabold text-white">
+                {t('detective.hostPanelTitle', { defaultValue: 'Панель ведущего' })}
+              </h3>
+            </div>
+            {data?.organizerStats && (
+              <span className="rounded-full bg-white/10 px-2.5 py-0.5 text-[10px] font-bold text-amber-200">
+                {t('detective.hostSolvedStat', {
+                  solved: data.organizerStats.solvedCount,
+                  total: data.organizerStats.totalMembers,
+                  defaultValue: `Разгадали: ${data.organizerStats.solvedCount}/${data.organizerStats.totalMembers}`,
+                })}
+              </span>
+            )}
+          </div>
+
+          <p className="text-[11px] leading-relaxed text-slate-300">
+            {t('detective.hostPanelDesc', {
+              defaultValue:
+                'Задавай темп расследования: открывай новые ветви улик и управляй количеством попыток на угадывание.',
+            })}
+          </p>
+
+          {/* Guess Attempts Stepper */}
+          <div className="flex items-center justify-between rounded-2xl border border-white/10 bg-winter-950/70 px-3.5 py-2.5">
+            <span className="text-xs font-semibold text-slate-200">
+              {t('detective.attemptsLimitLabel', { defaultValue: 'Лимит попыток угадать' })}
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={updatingLimit || (data?.guessAttemptsLimit ?? 3) <= 1}
+                onClick={() => void handleChangeLimit(-1)}
+                className="flex h-7 w-7 items-center justify-center rounded-lg border border-white/15 bg-winter-800 text-white disabled:opacity-40"
+              >
+                <Minus className="h-3.5 w-3.5" />
+              </button>
+              <span className="w-6 text-center text-sm font-extrabold text-festive-gold">
+                {data?.guessAttemptsLimit ?? 3}
+              </span>
+              <button
+                type="button"
+                disabled={updatingLimit || (data?.guessAttemptsLimit ?? 3) >= 10}
+                onClick={() => void handleChangeLimit(1)}
+                className="flex h-7 w-7 items-center justify-center rounded-lg border border-white/15 bg-winter-800 text-white disabled:opacity-40"
+              >
+                <Plus className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+
+          {/* 1-Tap Quick Clue Presets */}
+          {rounds.length < 6 && (
+            <div className="space-y-2">
+              <p className="text-[11px] font-bold text-slate-300">
+                {t('detective.quickCluesLabel', { defaultValue: 'Быстро открыть улику:' })}
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {presets.map((p, idx) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    disabled={creatingRound}
+                    onClick={() => void handleCreateRound(p.title, p.prompt, p.clueType)}
+                    className="rounded-xl border border-festive-gold/30 bg-festive-gold/10 px-2.5 py-1.5 text-[11px] font-semibold text-amber-100 transition hover:bg-festive-gold/20 disabled:opacity-45"
+                  >
+                    {p.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Custom Clue Wave Form */}
+          {rounds.length < 6 && (
+            <form onSubmit={handleSubmitCustomRound} className="space-y-2 pt-1">
+              <div className="grid grid-cols-3 gap-2">
+                <input
+                  type="text"
+                  required
+                  minLength={2}
+                  maxLength={100}
+                  value={newTitle}
+                  onChange={(e) => setNewTitle(e.target.value)}
+                  placeholder={t('detective.customTitlePlaceholder', { defaultValue: 'Название улики' })}
+                  className="col-span-2 rounded-xl border border-white/15 bg-winter-950/80 px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:border-festive-gold focus:outline-none"
+                />
+                <select
+                  value={newClueType}
+                  onChange={(e) => setNewClueType(e.target.value as DetectiveClueType)}
+                  className="rounded-xl border border-white/15 bg-winter-950/80 px-2 py-2 text-[11px] text-white focus:border-festive-gold focus:outline-none"
+                >
+                  <option value="SANTA_NOTE">
+                    {t('detective.typeSantaNote', { defaultValue: 'От Санты' })}
+                  </option>
+                  <option value="AUTO_INITIAL">
+                    {t('detective.typeInitial', { defaultValue: '1-я буква' })}
+                  </option>
+                  <option value="AUTO_NAME_LENGTH">
+                    {t('detective.typeLength', { defaultValue: 'Длина имени' })}
+                  </option>
+                  <option value="AUTO_JOIN_ORDER">
+                    {t('detective.typeJoinOrder', { defaultValue: 'Порядок входа' })}
+                  </option>
+                </select>
+              </div>
+              <input
+                type="text"
+                required
+                minLength={2}
+                maxLength={300}
+                value={newPrompt}
+                onChange={(e) => setNewPrompt(e.target.value)}
+                placeholder={t('detective.customPromptPlaceholder', {
+                  defaultValue: 'Задание или описание для участников...',
+                })}
+                className="w-full rounded-xl border border-white/15 bg-winter-950/80 px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:border-festive-gold focus:outline-none"
+              />
+              <button
+                type="submit"
+                disabled={creatingRound || !newTitle.trim() || !newPrompt.trim()}
+                className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-festive-gold py-2 text-xs font-extrabold text-winter-950 transition hover:brightness-105 disabled:opacity-45"
+              >
+                {creatingRound ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Plus className="h-3.5 w-3.5" />
+                )}
+                <span>{t('detective.addWaveBtn', { defaultValue: 'Опубликовать улику на стол' })}</span>
+              </button>
+            </form>
+          )}
+
+          {/* Published Rounds Management */}
+          {rounds.length > 0 && (
+            <div className="space-y-1.5">
+              {rounds.map((r) => (
+                <div
+                  key={r.id}
+                  className="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-winter-950/60 px-3 py-2 text-xs"
+                >
+                  <span className="truncate font-semibold text-slate-200">
+                    #{r.orderIndex} {r.title}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={deletingRoundId === r.id}
+                    onClick={() => void handleDeleteRound(r.id)}
+                    aria-label={t('wishlist.deleteItemConfirm')}
+                    className="rounded-lg p-1 text-slate-400 hover:bg-festive-red/20 hover:text-rose-300"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Final Reveal Button (when DRAWN) */}
+          {status === 'DRAWN' && (
+            <button
+              type="button"
+              onClick={() => setConfirmRevealOpen(true)}
+              className="flex w-full items-center justify-center gap-2 rounded-2xl border border-festive-gold/50 bg-gradient-to-r from-festive-gold to-amber-400 py-3 text-xs font-extrabold text-winter-950 shadow-lg shadow-festive-gold/20 transition hover:brightness-105"
+            >
+              <Sparkles className="h-4 w-4" />
+              <span>{t('reveal.openButton')}</span>
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* === FULL REVEAL CHAIN + THANK YOU WALL (when status === REVEALED) === */}
+      {status === 'REVEALED' && (
+        <RevealTab
+          groupId={groupId}
+          status={status}
+          isOrganizer={isOrganizer}
+          onRevealed={onRevealed}
+        />
+      )}
+
+      {/* === INSPECT CLUE SHEET MODAL === */}
+      <AnimatePresence>
+        {inspectedRound && (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+            onClick={() => setInspectedRound(null)}
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.9, rotate: -2 }}
+              animate={{ opacity: 1, scale: 1, rotate: 0 }}
+              exit={{ opacity: 0, scale: 0.9 }}
+              onClick={(e) => e.stopPropagation()}
+              className="detective-paper relative w-full max-w-xs rounded-2xl p-5 text-slate-900"
+            >
+              <span
+                aria-hidden="true"
+                className="absolute left-1/2 -top-2.5 h-5 w-5 -translate-x-1/2 rounded-full border-2 border-red-900 bg-gradient-to-br from-red-400 to-red-700 shadow-lg"
+              />
+              <button
+                type="button"
+                onClick={() => setInspectedRound(null)}
+                className="absolute right-3 top-3 rounded-full p-1 text-slate-500 hover:bg-black/10"
+              >
+                <X className="h-4 w-4" />
+              </button>
+
+              <p className="text-[11px] font-extrabold uppercase tracking-wider text-red-700">
+                {t('detective.branchLabel', {
+                  num: inspectedRound.orderIndex,
+                  defaultValue: `Улика #${inspectedRound.orderIndex}`,
+                })}
+              </p>
+              <h4 className="mt-1 text-base font-extrabold text-slate-900">
+                {inspectedRound.title}
+              </h4>
+              <p className="mt-1 text-xs text-slate-600">{inspectedRound.prompt}</p>
+
+              <div className="mt-4 rounded-xl border border-amber-900/20 bg-amber-50/90 p-3.5">
+                {inspectedRound.receivedClue ? (
+                  <p className="text-sm font-bold leading-relaxed text-slate-900">
+                    «{inspectedRound.receivedClue.content}»
+                  </p>
+                ) : (
+                  <p className="text-xs italic text-slate-600">
+                    {t('detective.clueNotYetSent', {
+                      defaultValue:
+                        'Твой Тайный Санта ещё готовит эту подсказку. Как только он её напишет, она сразу появится здесь!',
+                    })}
+                  </p>
+                )}
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* === SUSPECT PICKER MODAL (GUESS WHO YOUR SANTA IS) === */}
+      <AnimatePresence>
+        {guessModalOpen && data && (
+          <div
+            className="fixed inset-0 z-50 flex items-end justify-center bg-black/75 p-3 backdrop-blur-sm sm:items-center"
+            onClick={() => {
+              if (!guessingId) setGuessModalOpen(false);
+            }}
+          >
+            <motion.div
+              initial={{ opacity: 0, y: 36 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 36 }}
+              onClick={(e) => e.stopPropagation()}
+              className="glass-card w-full max-w-md rounded-3xl p-5 space-y-4 max-h-[82dvh] overflow-y-auto"
+            >
+              <div className="flex items-center justify-between">
+                <div>
+                  <h3 className="text-base font-extrabold text-white">
+                    {t('detective.pickSuspectTitle', { defaultValue: 'Кто твой Тайный Санта?' })}
+                  </h3>
+                  <p className="text-[11px] text-slate-400">
+                    {t('detective.attemptsCounter', {
+                      remaining: data.attemptsRemaining,
+                      total: data.guessAttemptsLimit,
+                      defaultValue: `Осталось попыток: ${data.attemptsRemaining} / ${data.guessAttemptsLimit}`,
+                    })}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={Boolean(guessingId)}
+                  onClick={() => setGuessModalOpen(false)}
+                  className="rounded-xl p-1.5 text-slate-400 hover:bg-white/10 hover:text-white"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                {data.suspects.map((s) => {
+                  const alreadyTried = triedSuspectIds.has(s.id);
+                  const isSubmitting = guessingId === s.id;
+                  return (
+                    <button
+                      key={s.id}
+                      type="button"
+                      disabled={alreadyTried || Boolean(guessingId) || data.attemptsRemaining <= 0}
+                      onClick={() => void handleGuessSuspect(s)}
+                      className={`relative flex flex-col items-center gap-2 rounded-2xl border p-3.5 text-center transition ${
+                        alreadyTried
+                          ? 'border-rose-500/25 bg-rose-950/30 opacity-55'
+                          : 'border-white/15 bg-winter-900/75 hover:border-festive-gold/60 active:scale-[0.97]'
+                      }`}
+                    >
+                      <Avatar avatarUrl={s.avatarUrl} name={s.displayName} size="md" />
+                      <span className="max-w-full truncate text-xs font-bold text-white">
+                        {s.displayName}
+                      </span>
+                      {alreadyTried && (
+                        <span className="rounded-md border border-festive-red/60 bg-festive-red/20 px-1.5 py-0.5 text-[9px] font-extrabold uppercase text-rose-200">
+                          {t('detective.ruledOut', { defaultValue: 'НЕ ОН' })}
+                        </span>
+                      )}
+                      {isSubmitting && (
+                        <Loader2 className="h-4 w-4 animate-spin text-festive-gold" />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* Final Reveal Confirmation Modal */}
+      <ConfirmModal
+        open={confirmRevealOpen}
+        loading={triggeringReveal}
+        title={t('reveal.confirmRevealTitle')}
+        description={t('reveal.confirmRevealDesc')}
+        confirmLabel={t('reveal.confirmRevealAction')}
+        cancelLabel={t('profile.cancel')}
+        onConfirm={handleTriggerFinalReveal}
+        onCancel={() => {
+          if (!triggeringReveal) setConfirmRevealOpen(false);
+        }}
+      />
+    </div>
+  );
+}

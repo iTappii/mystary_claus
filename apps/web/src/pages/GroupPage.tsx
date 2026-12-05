@@ -1734,8 +1734,8 @@ export function GroupPage() {
               <AnonymousChatTab
                 groupId={group.id}
                 initialChannel={initialChannelParam}
-                unreadCounts={chatUnread}
-                onUnreadCountsChange={setChatUnread}
+                recipientName={assignment?.receiver.displayName}
+                onUnreadChange={setChatUnread}
               />
             </motion.div>
           </div>
@@ -1769,7 +1769,7 @@ export function GroupPage() {
       <ConfirmModal
         open={Boolean(memberToRemove)}
         loading={removingMember}
-        danger
+        variant="danger"
         title={t('group.confirmRemoveMemberTitle')}
         description={t('group.confirmRemoveMemberDesc')}
         confirmLabel={t('group.confirmRemoveMemberAction')}
@@ -1783,7 +1783,7 @@ export function GroupPage() {
       <ConfirmModal
         open={deleteGroupConfirmOpen}
         loading={deletingGroup}
-        danger
+        variant="danger"
         title={t('group.confirmDeleteGroupTitle')}
         description={t('group.confirmDeleteGroupDesc')}
         confirmLabel={t('group.confirmDeleteGroupAction')}
@@ -1797,7 +1797,7 @@ export function GroupPage() {
       <ConfirmModal
         open={leaveConfirmOpen}
         loading={leaving}
-        danger
+        variant="danger"
         title={t('group.leaveConfirmTitle')}
         description={t('group.leaveConfirmBody', { title: group.title })}
         confirmLabel={t('group.leaveConfirmButton')}

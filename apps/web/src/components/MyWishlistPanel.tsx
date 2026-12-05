@@ -736,7 +736,7 @@ export function MyWishlistPanel({
       <ConfirmModal
         open={Boolean(itemToDelete)}
         loading={deletingItem}
-        danger
+        variant="danger"
         title={t('wishlist.deleteItemTitle')}
         description={t('wishlist.deleteItemDesc')}
         confirmLabel={t('wishlist.deleteItemConfirm')}

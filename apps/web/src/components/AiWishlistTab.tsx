@@ -1,5 +1,6 @@
 import { FormEvent, ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { AnimatePresence, motion } from 'framer-motion';
 import {
   ArrowRight,
   Bot,
@@ -30,6 +31,18 @@ interface AiWishlistTabProps {
 }
 
 const TRAILING_PUNCT_RE = /[.,;:!?)]+$/;
+
+function stripLegacyDsml(raw: string): string {
+  if (!raw || !/DSML/i.test(raw)) return raw;
+  return raw
+    .replace(
+      /<\s*[|｜]+\s*DSML\s*[|｜]+\s*(?:function_)?calls\s*>[\s\S]*?(?:<\/\s*[|｜]+\s*DSML\s*[|｜]+\s*(?:function_)?calls\s*>|$)/gi,
+      '',
+    )
+    .replace(/<\s*\/?\s*[|｜]+\s*DSML[\s\S]*?(?:>|$)/gi, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
 
 function renderFormattedInline(text: string, keyPrefix: string, isUserBubble: boolean): ReactNode[] {
   const tokenRe = /(\[[^\]]+\]\(https?:\/\/[^\s)]+\)|https?:\/\/[^\s<>()]+|\*\*[^*]+\*\*)/g;
@@ -136,10 +149,32 @@ export function AiWishlistTab({
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [pinnedItemsBanner, setPinnedItemsBanner] = useState<string[]>([]);
+
+  // Floating cloud notification ("облачко") that rises upward and fades out
+  const [cloudNotice, setCloudNotice] = useState<{ id: number; text: string } | null>(null);
+  const cloudTimerRef = useRef<number | null>(null);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
 
   const formattedBudget = formatMoney(budgetAmount, currency, i18n.language);
+
+  useEffect(() => {
+    return () => {
+      if (cloudTimerRef.current !== null) {
+        window.clearTimeout(cloudTimerRef.current);
+      }
+    };
+  }, []);
+
+  const showFloatingCloud = useCallback((text: string) => {
+    if (cloudTimerRef.current !== null) {
+      window.clearTimeout(cloudTimerRef.current);
+    }
+    setCloudNotice({ id: Date.now(), text });
+    cloudTimerRef.current = window.setTimeout(() => {
+      setCloudNotice(null);
+      cloudTimerRef.current = null;
+    }, 2700);
+  }, []);
 
   const loadMessages = useCallback(async () => {
     try {
@@ -195,7 +230,13 @@ export function AiWishlistTab({
 
       if (res.pinnedItems.length > 0) {
         triggerHaptic('success');
-        setPinnedItemsBanner(res.pinnedItems.map((i) => i.title));
+        const names = res.pinnedItems.map((i) => i.title).join(', ');
+        showFloatingCloud(
+          t('wishlist.pinnedToast', {
+            items: names,
+            defaultValue: `Товары добавлены в вишлист: ${names}`,
+          }),
+        );
       } else {
         triggerHaptic('light');
       }
@@ -226,18 +267,20 @@ export function AiWishlistTab({
   ];
 
   return (
-    <div className="glass-card flex h-[calc(100dvh-165px)] min-h-[460px] max-h-[680px] flex-col rounded-[28px] overflow-hidden">
-      {/* Compact AI Header */}
-      <div className="flex items-center justify-between gap-2 border-b border-white/10 bg-winter-950/55 px-4 py-3">
-        <div className="flex items-center gap-2.5">
-          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-festive-gold/25 to-amber-500/15 border border-festive-gold/35 text-festive-gold shadow-inner">
-            <Bot className="h-5 w-5" />
+    <div className="glass-card relative flex h-[calc(100dvh-132px)] min-h-[520px] max-h-[820px] flex-col overflow-hidden rounded-[26px]">
+      {/* Ultra-Compact 1-Row AI Header Bar (~44px) so chat gets maximum height */}
+      <div className="flex items-center justify-between gap-2 border-b border-white/10 bg-winter-950/60 px-3.5 py-2">
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl border border-festive-gold/35 bg-festive-gold/15 text-festive-gold">
+            <Bot className="h-4 w-4" />
           </span>
-          <div>
-            <h2 className="text-sm font-extrabold text-white">{t('wishlist.aiTitle')}</h2>
-            <p className="text-[11px] text-slate-400">
-              {t('wishlist.aiSubtitle', { budget: formattedBudget })}
-            </p>
+          <div className="flex min-w-0 items-center gap-1.5">
+            <span className="truncate text-xs font-extrabold text-white">
+              {t('group.tabs.aiShort', { defaultValue: 'ИИ' })}
+            </span>
+            <span className="rounded-full bg-festive-gold/15 px-2 py-0.5 text-[10px] font-bold text-festive-gold">
+              {formattedBudget}
+            </span>
           </div>
         </div>
 
@@ -248,7 +291,7 @@ export function AiWishlistTab({
               triggerHaptic('selection');
               onGoToWishlist();
             }}
-            className="inline-flex items-center gap-1 rounded-xl border border-white/10 bg-white/5 px-2.5 py-1.5 text-[11px] font-semibold text-slate-200 transition hover:border-festive-gold/40 hover:text-festive-gold"
+            className="inline-flex shrink-0 items-center gap-1 rounded-full border border-white/10 bg-white/5 px-2.5 py-1 text-[11px] font-bold text-slate-200 transition hover:border-festive-gold/40 hover:text-festive-gold"
           >
             <span>{t('aiTab.viewWishlist', { defaultValue: 'Вишлист' })}</span>
             <ArrowRight className="h-3 w-3" />
@@ -256,26 +299,24 @@ export function AiWishlistTab({
         )}
       </div>
 
-      {/* Pinned Confirmation Banner */}
-      {pinnedItemsBanner.length > 0 && (
-        <div className="flex items-center justify-between gap-2 border-b border-emerald-400/25 bg-emerald-500/15 px-4 py-2.5 text-xs text-emerald-200">
-          <div className="flex min-w-0 items-center gap-2">
-            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
-            <span className="truncate">
-              {t('wishlist.pinnedToast', { items: pinnedItemsBanner.join(', ') })}
-            </span>
-          </div>
-          {onGoToWishlist && (
-            <button
-              type="button"
-              onClick={onGoToWishlist}
-              className="shrink-0 rounded-lg bg-emerald-400/20 px-2 py-1 text-[11px] font-bold text-emerald-100 hover:bg-emerald-400/30"
+      {/* Floating Cloud Notification ("облачко") that rises upward and fades out */}
+      <div className="pointer-events-none absolute inset-x-3 top-14 z-30 flex justify-center">
+        <AnimatePresence>
+          {cloudNotice && (
+            <motion.div
+              key={cloudNotice.id}
+              initial={{ opacity: 0, y: 14, scale: 0.92 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -44, scale: 0.96 }}
+              transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }}
+              className="pointer-events-auto flex max-w-[92%] items-center gap-2 rounded-full border border-emerald-300/45 bg-emerald-950/90 px-4 py-2 text-xs font-bold text-emerald-100 shadow-[0_12px_30px_-6px_rgba(16,185,129,0.55)] backdrop-blur-md"
             >
-              {t('aiTab.openWishlist', { defaultValue: 'Открыть' })}
-            </button>
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
+              <span className="line-clamp-2 leading-snug">{cloudNotice.text}</span>
+            </motion.div>
           )}
-        </div>
-      )}
+        </AnimatePresence>
+      </div>
 
       {error && (
         <div
@@ -286,17 +327,17 @@ export function AiWishlistTab({
         </div>
       )}
 
-      {/* Messages Stream */}
-      <div className="flex-1 space-y-3 overflow-y-auto px-3.5 py-4">
+      {/* Tall, Spacious Messages Stream */}
+      <div className="flex-1 space-y-2.5 overflow-y-auto px-3.5 py-3">
         {loading ? (
           <div className="flex h-full items-center justify-center">
             <Loader2 className="h-6 w-6 animate-spin text-festive-gold" />
           </div>
         ) : (
           <>
-            {/* Proactive Welcome Assistant Bubble */}
+            {/* Proactive Welcome Bubble */}
             <div className="flex justify-start">
-              <div className="max-w-[88%] rounded-2xl rounded-bl-sm border border-festive-gold/20 bg-winter-800/90 px-3.5 py-3 text-xs leading-relaxed text-slate-100 shadow-md">
+              <div className="max-w-[90%] rounded-2xl rounded-bl-sm border border-festive-gold/20 bg-winter-800/90 px-3.5 py-2.5 text-xs leading-relaxed text-slate-100 shadow-sm">
                 <div className="mb-1 flex items-center gap-1.5 text-[11px] font-bold text-festive-gold">
                   <Sparkles className="h-3.5 w-3.5" />
                   <span>{t('aiTab.welcomeBadge', { defaultValue: 'ИИ-помощник Тайного Санты' })}</span>
@@ -312,7 +353,7 @@ export function AiWishlistTab({
             </div>
 
             {messages.length === 0 && (
-              <div className="flex flex-wrap gap-1.5 pl-1 pt-1">
+              <div className="flex flex-wrap gap-1.5 pt-1">
                 {starterSuggestions.map((suggestion, idx) => (
                   <button
                     key={idx}
@@ -327,26 +368,31 @@ export function AiWishlistTab({
               </div>
             )}
 
-            {messages.map((msg) => (
-              <div
-                key={msg.id}
-                className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}
-              >
+            {messages.map((msg) => {
+              const cleaned =
+                msg.role === 'assistant' ? stripLegacyDsml(msg.content) : msg.content;
+              if (!cleaned) return null;
+              return (
                 <div
-                  className={`max-w-[86%] whitespace-pre-wrap break-words rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed shadow-sm ${
-                    msg.role === 'user'
-                      ? 'rounded-br-sm bg-gradient-to-br from-festive-red to-rose-700 text-white'
-                      : 'rounded-bl-sm border border-white/10 bg-winter-800/90 text-slate-100'
-                  }`}
+                  key={msg.id}
+                  className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}
                 >
-                  {renderFormattedInline(msg.content, msg.id, msg.role === 'user')}
+                  <div
+                    className={`max-w-[88%] whitespace-pre-wrap break-words rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed shadow-sm ${
+                      msg.role === 'user'
+                        ? 'rounded-br-sm bg-gradient-to-br from-festive-red to-rose-700 text-white'
+                        : 'rounded-bl-sm border border-white/10 bg-winter-800/90 text-slate-100'
+                    }`}
+                  >
+                    {renderFormattedInline(cleaned, msg.id, msg.role === 'user')}
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
 
             {sending && (
               <div className="flex justify-start">
-                <div className="inline-flex items-center gap-2 rounded-2xl rounded-bl-sm border border-white/10 bg-winter-800/80 px-3.5 py-2.5 text-xs text-slate-300">
+                <div className="inline-flex items-center gap-2 rounded-2xl rounded-bl-sm border border-white/10 bg-winter-800/80 px-3.5 py-2 text-xs text-slate-300">
                   <Loader2 className="h-3.5 w-3.5 animate-spin text-festive-gold" />
                   <span>{t('aiTab.thinking', { defaultValue: 'Подбираю идеи...' })}</span>
                 </div>
@@ -357,9 +403,9 @@ export function AiWishlistTab({
         )}
       </div>
 
-      {/* Quick Action: Sync & Save Wishlist from Dialogue */}
-      {messages.length > 0 && (
-        <div className="px-3.5 pb-1.5">
+      {/* Compact 1-Line Quick Sync Action + Bottom Input Bar */}
+      <div className="border-t border-white/10 bg-winter-950/75 px-3 pt-2 pb-2.5 space-y-2">
+        {messages.length > 0 && (
           <button
             type="button"
             disabled={sending}
@@ -371,40 +417,36 @@ export function AiWishlistTab({
                 false,
               )
             }
-            className="inline-flex w-full items-center justify-center gap-1.5 rounded-2xl border border-festive-gold/30 bg-festive-gold/10 px-3 py-2 text-[11px] font-bold text-festive-gold transition hover:bg-festive-gold/20 disabled:opacity-50"
+            className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-festive-gold/30 bg-festive-gold/10 px-3 py-1.5 text-[11px] font-bold text-festive-gold transition hover:bg-festive-gold/20 disabled:opacity-50"
           >
-            <Wand2 className="h-3.5 w-3.5" />
-            <span>
+            <Wand2 className="h-3 w-3 shrink-0" />
+            <span className="truncate">
               {t('aiTab.insertToWishlistBtn', {
                 defaultValue: 'Вставить согласованные идеи в мой вишлист',
               })}
             </span>
           </button>
-        </div>
-      )}
+        )}
 
-      {/* Bottom Rounded Input Bar */}
-      <form
-        onSubmit={handleSubmit}
-        className="flex items-center gap-2 border-t border-white/10 bg-winter-950/75 p-3"
-      >
-        <input
-          type="text"
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-          placeholder={t('wishlist.aiPlaceholder')}
-          aria-label={t('wishlist.aiPlaceholder')}
-          className="flex-1 rounded-full border border-white/15 bg-winter-900/90 px-4 py-2.5 text-xs text-white placeholder:text-slate-500 focus:border-festive-gold focus:outline-none"
-        />
-        <button
-          type="submit"
-          disabled={sending || !input.trim()}
-          aria-label={t('wishlist.send')}
-          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-festive-gold text-winter-950 shadow-lg shadow-festive-gold/25 transition hover:brightness-105 active:scale-95 disabled:opacity-45"
-        >
-          {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
-        </button>
-      </form>
+        <form onSubmit={handleSubmit} className="flex items-center gap-2">
+          <input
+            type="text"
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            placeholder={t('wishlist.aiPlaceholder')}
+            aria-label={t('wishlist.aiPlaceholder')}
+            className="flex-1 rounded-full border border-white/15 bg-winter-900/90 px-3.5 py-2 text-xs text-white placeholder:text-slate-500 focus:border-festive-gold focus:outline-none"
+          />
+          <button
+            type="submit"
+            disabled={sending || !input.trim()}
+            aria-label={t('wishlist.send')}
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-festive-gold text-winter-950 shadow-lg shadow-festive-gold/25 transition hover:brightness-105 active:scale-95 disabled:opacity-45"
+          >
+            {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+          </button>
+        </form>
+      </div>
     </div>
   );
 }

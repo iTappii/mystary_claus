@@ -786,7 +786,7 @@ export function GroupPage() {
               role="tab"
               aria-selected={active}
               onClick={() => selectMainTab(item.id)}
-              className={`relative flex h-10 w-full items-center justify-center gap-1.5 rounded-full px-2 text-xs font-extrabold transition-colors duration-200 ${
+              className={`relative flex h-9 w-full items-center justify-center gap-1 rounded-full px-1.5 text-[11px] font-extrabold transition-colors duration-200 ${
                 active
                   ? 'text-winter-950'
                   : 'text-slate-300 hover:text-white'
@@ -799,8 +799,8 @@ export function GroupPage() {
                   className="absolute inset-0 rounded-full bg-gradient-to-r from-festive-gold via-amber-300 to-festive-gold shadow-[0_6px_18px_-4px_rgba(245,196,81,0.55)]"
                 />
               )}
-              <Icon className="relative z-10 h-3.5 w-3.5 shrink-0" />
-              <span className="relative z-10 truncate">{item.label}</span>
+              <Icon className="relative z-10 h-3 w-3 shrink-0" />
+              <span className="relative z-10 whitespace-nowrap">{item.label}</span>
             </button>
           );
         })}

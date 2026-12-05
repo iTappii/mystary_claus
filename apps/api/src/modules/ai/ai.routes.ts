@@ -245,6 +245,60 @@ function computeFitsBudget(
   return price <= groupBudget;
 }
 
+interface ParsedDsmlCall {
+  name: string;
+  args: Record<string, unknown>;
+}
+
+/**
+ * Parses and strips leaked DeepSeek DSML tool-call markup (e.g. <｜DSML｜invoke name="...">)
+ * so raw XML never appears in user-facing chat and tool calls still execute reliably.
+ */
+function parseAndStripDsmlMarkup(raw: string): { cleanText: string; calls: ParsedDsmlCall[] } {
+  if (!raw || !/DSML/i.test(raw)) {
+    return { cleanText: raw, calls: [] };
+  }
+
+  const calls: ParsedDsmlCall[] = [];
+  const invokeRe =
+    /<\s*[|｜]+\s*DSML\s*[|｜]+\s*invoke\s+name=["']([^"']+)["'][^>]*>([\s\S]*?)(?:<\/\s*[|｜]+\s*DSML\s*[|｜]+\s*invoke\s*>|$)/gi;
+  const paramRe =
+    /<\s*[|｜]+\s*DSML\s*[|｜]+\s*parameter\s+name=["']([^"']+)["'](?:\s+string=["'](true|false)["'])?[^>]*>([\s\S]*?)<\/\s*[|｜]+\s*DSML\s*[|｜]+\s*parameter\s*>/gi;
+
+  let invMatch: RegExpExecArray | null;
+  while ((invMatch = invokeRe.exec(raw)) !== null) {
+    const fnName = invMatch[1].trim();
+    const inner = invMatch[2] || '';
+    const args: Record<string, unknown> = {};
+
+    let paramMatch: RegExpExecArray | null;
+    paramRe.lastIndex = 0;
+    while ((paramMatch = paramRe.exec(inner)) !== null) {
+      const pName = paramMatch[1].trim();
+      const isString = paramMatch[2] !== 'false';
+      const pVal = paramMatch[3].trim();
+      if (!isString && /^-?\d+(?:\.\d+)?$/.test(pVal)) {
+        args[pName] = Number(pVal);
+      } else {
+        args[pName] = pVal;
+      }
+    }
+
+    if (fnName) {
+      calls.push({ name: fnName, args });
+    }
+  }
+
+  // Strip full DSML blocks and any truncated trailing DSML tags
+  const cleanText = raw
+    .replace(/<\s*[|｜]+\s*DSML\s*[|｜]+\s*(?:function_)?calls\s*>[\s\S]*?(?:<\/\s*[|｜]+\s*DSML\s*[|｜]+\s*(?:function_)?calls\s*>|$)/gi, '')
+    .replace(/<\s*\/?\s*[|｜]+\s*DSML[\s\S]*?(?:>|$)/gi, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+
+  return { cleanText, calls };
+}
+
 function getFallbackStrings(locale: BackendLocale) {
   switch (locale) {
     case 'kk':
@@ -648,6 +702,73 @@ Rules:
         { role: 'user', content },
       ];
 
+      const executeToolAction = async (
+        fnName: string,
+        args: Record<string, unknown>,
+      ): Promise<Record<string, unknown>> => {
+        if (fnName === 'pin_wishlist_item' && typeof args.title === 'string') {
+          const title = args.title.trim().slice(0, 200);
+          if (!title) {
+            return { skipped: true, reason: 'empty_title' };
+          }
+
+          const price = sanitizePrice(args.price);
+          const itemCurrency = sanitizeCurrency(args.currency, groupCurrency);
+          const cleanUrl = sanitizeHttpUrl(args.url);
+          const cleanImageUrl = sanitizeHttpUrl(args.imageUrl);
+          const marketplace = sanitizeMarketplace(args.marketplace, cleanUrl);
+          const comment =
+            typeof args.comment === 'string' && args.comment.trim()
+              ? args.comment.trim().slice(0, 500)
+              : null;
+          const fitsBudget = computeFitsBudget(
+            price,
+            itemCurrency,
+            member.group.budgetAmount,
+            groupCurrency,
+          );
+
+          const created = await prisma.wishlistItem.create({
+            data: {
+              wishlistId: wishlist.id,
+              title,
+              price,
+              currency: itemCurrency,
+              url: cleanUrl,
+              imageUrl: cleanImageUrl,
+              marketplace,
+              comment,
+              fitsBudget,
+            },
+          });
+          pinnedItems.push({ id: created.id, title: created.title, price: created.price });
+          return { pinned: true, id: created.id, fitsBudget };
+        }
+
+        if (fnName === 'update_wishlist_details') {
+          const antiWishlist =
+            typeof args.antiWishlist === 'string'
+              ? args.antiWishlist.trim().slice(0, 1000)
+              : undefined;
+          const sizes =
+            typeof args.sizes === 'string' ? args.sizes.trim().slice(0, 500) : undefined;
+          const notes =
+            typeof args.notes === 'string' ? args.notes.trim().slice(0, 1500) : undefined;
+
+          await prisma.wishlist.update({
+            where: { id: wishlist.id },
+            data: {
+              ...(antiWishlist !== undefined ? { antiWishlist } : {}),
+              ...(sizes !== undefined ? { sizes } : {}),
+              ...(notes !== undefined ? { notes } : {}),
+            },
+          });
+          return { updated: true };
+        }
+
+        return { skipped: true };
+      };
+
       let replyText = '';
       try {
         const completion = await client.chat.completions.create({
@@ -672,82 +793,12 @@ Rules:
               args = {};
             }
 
-            if (call.function.name === 'pin_wishlist_item' && typeof args.title === 'string') {
-              const title = args.title.trim().slice(0, 200);
-              if (!title) {
-                toolResults.push({
-                  role: 'tool',
-                  tool_call_id: call.id,
-                  content: JSON.stringify({ skipped: true, reason: 'empty_title' }),
-                });
-                continue;
-              }
-
-              const price = sanitizePrice(args.price);
-              const itemCurrency = sanitizeCurrency(args.currency, groupCurrency);
-              const cleanUrl = sanitizeHttpUrl(args.url);
-              const cleanImageUrl = sanitizeHttpUrl(args.imageUrl);
-              const marketplace = sanitizeMarketplace(args.marketplace, cleanUrl);
-              const comment =
-                typeof args.comment === 'string' && args.comment.trim()
-                  ? args.comment.trim().slice(0, 500)
-                  : null;
-              const fitsBudget = computeFitsBudget(
-                price,
-                itemCurrency,
-                member.group.budgetAmount,
-                groupCurrency,
-              );
-
-              const created = await prisma.wishlistItem.create({
-                data: {
-                  wishlistId: wishlist.id,
-                  title,
-                  price,
-                  currency: itemCurrency,
-                  url: cleanUrl,
-                  imageUrl: cleanImageUrl,
-                  marketplace,
-                  comment,
-                  fitsBudget,
-                },
-              });
-              pinnedItems.push({ id: created.id, title: created.title, price: created.price });
-              toolResults.push({
-                role: 'tool',
-                tool_call_id: call.id,
-                content: JSON.stringify({ pinned: true, id: created.id, fitsBudget }),
-              });
-            } else if (call.function.name === 'update_wishlist_details') {
-              const antiWishlist =
-                typeof args.antiWishlist === 'string'
-                  ? args.antiWishlist.trim().slice(0, 1000)
-                  : undefined;
-              const sizes =
-                typeof args.sizes === 'string' ? args.sizes.trim().slice(0, 500) : undefined;
-              const notes =
-                typeof args.notes === 'string' ? args.notes.trim().slice(0, 1500) : undefined;
-
-              await prisma.wishlist.update({
-                where: { id: wishlist.id },
-                data: {
-                  ...(antiWishlist !== undefined ? { antiWishlist } : {}),
-                  ...(sizes !== undefined ? { sizes } : {}),
-                  ...(notes !== undefined ? { notes } : {}),
-                },
-              });
-              toolResults.push({
-                role: 'tool',
-                tool_call_id: call.id,
-                content: JSON.stringify({ updated: true }),
-              });
-            } else {
-              toolResults.push({
-                role: 'tool',
-                tool_call_id: call.id,
-                content: JSON.stringify({ skipped: true }),
-              });
-            }
+            const resultPayload = await executeToolAction(call.function.name, args);
+            toolResults.push({
+              role: 'tool',
+              tool_call_id: call.id,
+              content: JSON.stringify(resultPayload),
+            });
           }
 
           const followUp = await client.chat.completions.create({
@@ -756,9 +807,20 @@ Rules:
             temperature: 0.7,
             max_tokens: 450,
           });
-          replyText = followUp.choices[0]?.message?.content || fb.toolFollowUpDefault;
+          const rawFollowUp = followUp.choices[0]?.message?.content || '';
+          const stripped = parseAndStripDsmlMarkup(rawFollowUp);
+          replyText = stripped.cleanText || fb.toolFollowUpDefault;
         } else {
-          replyText = firstMsg?.content || fb.defaultPromptReply;
+          const rawFirst = firstMsg?.content || '';
+          const parsedDsml = parseAndStripDsmlMarkup(rawFirst);
+          if (parsedDsml.calls.length > 0) {
+            for (const dsmlCall of parsedDsml.calls) {
+              await executeToolAction(dsmlCall.name, dsmlCall.args);
+            }
+            replyText = parsedDsml.cleanText || fb.toolFollowUpDefault;
+          } else {
+            replyText = parsedDsml.cleanText || fb.defaultPromptReply;
+          }
         }
       } catch (err) {
         app.log.error(err, '[AI] Wishlist chat error');

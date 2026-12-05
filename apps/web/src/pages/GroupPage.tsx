@@ -770,11 +770,11 @@ export function GroupPage() {
         </div>
       </div>
 
-      {/* === 3 EXPANDING TOP PILL TABS (Matches Sketch: [ Участники ] ( ИИ ) ( Раскрытие )) === */}
+      {/* === 3 EQUAL-WIDTH SYMMETRIC TOP PILL TABS === */}
       <div
         role="tablist"
         aria-label={group.title}
-        className="flex items-center gap-2"
+        className="grid grid-cols-3 gap-1.5 rounded-full border border-white/10 bg-winter-950/80 p-1 backdrop-blur-md"
       >
         {topTabs.map((item) => {
           const active = mainTab === item.id;
@@ -786,17 +786,17 @@ export function GroupPage() {
               role="tab"
               aria-selected={active}
               onClick={() => selectMainTab(item.id)}
-              className={`relative flex items-center justify-center gap-1.5 rounded-full border px-3.5 py-2.5 text-xs font-extrabold transition-all duration-300 ${
+              className={`relative flex h-10 w-full items-center justify-center gap-1.5 rounded-full px-2 text-xs font-extrabold transition-colors duration-200 ${
                 active
-                  ? 'flex-[1.7] border-festive-gold/55 text-winter-950 shadow-[0_8px_22px_-6px_rgba(245,196,81,0.55)]'
-                  : 'flex-1 border-white/10 bg-winter-900/75 text-slate-300 hover:border-white/25 hover:text-white'
+                  ? 'text-winter-950'
+                  : 'text-slate-300 hover:text-white'
               }`}
             >
               {active && (
                 <motion.span
                   layoutId="group-top-pill"
-                  transition={{ type: 'spring', stiffness: 320, damping: 28 }}
-                  className="absolute inset-0 rounded-full bg-gradient-to-r from-festive-gold via-amber-300 to-festive-gold"
+                  transition={{ type: 'spring', stiffness: 360, damping: 30 }}
+                  className="absolute inset-0 rounded-full bg-gradient-to-r from-festive-gold via-amber-300 to-festive-gold shadow-[0_6px_18px_-4px_rgba(245,196,81,0.55)]"
                 />
               )}
               <Icon className="relative z-10 h-3.5 w-3.5 shrink-0" />

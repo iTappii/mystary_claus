@@ -48,10 +48,10 @@ interface ActiveEdge {
   isExcluded: boolean;
 }
 
-const NODE_RADIUS = 24;
+const NODE_RADIUS = 23;
 const PADDING_X = 36;
-const PADDING_TOP = 54;
-const PADDING_BOTTOM = 42;
+const PADDING_TOP = 68;
+const PADDING_BOTTOM = 44;
 const CONNECT_DISTANCE = 155;
 
 function seedRandom(seed: string): number {
@@ -124,10 +124,10 @@ export function ParticipantsGraph({
       const prev = existingMap.get(m.id);
       if (prev) return prev;
 
-      const angle = (idx / Math.max(1, members.length)) * Math.PI * 2 + seedRandom(m.id) * 0.8;
-      const spreadX = Math.min(width * 0.34, 115);
-      const spreadY = Math.min((height - PADDING_TOP - PADDING_BOTTOM) * 0.36, 72);
-      const speed = 0.28 + seedRandom(`${m.id}-v`) * 0.26;
+      const angle = (idx / Math.max(1, members.length)) * Math.PI * 2 + seedRandom(m.id) * 0.5;
+      const spreadX = Math.min(width * 0.34, 118);
+      const spreadY = Math.min((height - PADDING_TOP - PADDING_BOTTOM) * 0.34, 62);
+      const speed = 0.1 + seedRandom(`${m.id}-v`) * 0.08;
       const dir = seedRandom(`${m.id}-d`) * Math.PI * 2;
 
       return {
@@ -158,7 +158,7 @@ export function ParticipantsGraph({
       const maxY = Math.max(PADDING_TOP + 10, height - PADDING_BOTTOM);
       const tSec = timeMs * 0.001;
 
-      // 1. Pairwise gentle repulsion to prevent overlap
+      // 1. Soft pairwise repulsion so avatars NEVER overlap each other
       for (let i = 0; i < nodes.length; i++) {
         const a = nodes[i];
         for (let j = i + 1; j < nodes.length; j++) {
@@ -166,11 +166,12 @@ export function ParticipantsGraph({
           const dx = b.x - a.x;
           const dy = b.y - a.y;
           const distSq = dx * dx + dy * dy;
-          const minDist = NODE_RADIUS * 2.55;
+          const minDist = NODE_RADIUS * 3.15;
 
           if (distSq > 0.01 && distSq < minDist * minDist) {
             const dist = Math.sqrt(distSq);
-            const push = ((minDist - dist) / minDist) * 0.045;
+            const overlap = (minDist - dist) / minDist;
+            const push = overlap * 0.022;
             const nx = dx / dist;
             const ny = dy / dist;
             if (dragRef.current?.nodeId !== a.id) {
@@ -185,7 +186,7 @@ export function ParticipantsGraph({
         }
       }
 
-      // 2. Organic smooth gliding + soft boundary bounce
+      // 2. Slow, silky zero-gravity gliding with cushioned walls (never behind Edit button)
       for (const n of nodes) {
         if (dragRef.current?.nodeId === n.id) {
           n.vx = 0;
@@ -193,13 +194,24 @@ export function ParticipantsGraph({
           continue;
         }
 
-        // Gentle organic harmonic drift so bubbles always feel alive
-        n.vx += Math.cos(tSec * 0.65 + n.phase) * 0.0045;
-        n.vy += Math.sin(tSec * 0.58 + n.phase * 1.3) * 0.0045;
+        // Ultra-smooth slow harmonic drift
+        n.vx += Math.cos(tSec * 0.32 + n.phase) * 0.0011;
+        n.vy += Math.sin(tSec * 0.28 + n.phase * 1.3) * 0.0011;
 
-        // Clamp max speed for silky smooth movement
+        // Gentle viscous damping for buttery motion
+        n.vx *= 0.992;
+        n.vy *= 0.992;
+
+        // Soft steering away from edges before hitting them
+        const edgeMargin = 18;
+        if (n.x < minX + edgeMargin) n.vx += 0.006;
+        if (n.x > maxX - edgeMargin) n.vx -= 0.006;
+        if (n.y < minY + edgeMargin) n.vy += 0.006;
+        if (n.y > maxY - edgeMargin) n.vy -= 0.006;
+
+        // Clamp speed to calm, graceful drift
         const speed = Math.hypot(n.vx, n.vy);
-        const maxSpeed = 0.62;
+        const maxSpeed = 0.24;
         if (speed > maxSpeed) {
           n.vx = (n.vx / speed) * maxSpeed;
           n.vy = (n.vy / speed) * maxSpeed;
@@ -208,21 +220,20 @@ export function ParticipantsGraph({
         n.x += n.vx;
         n.y += n.vy;
 
-        // Soft cushioned walls
         if (n.x < minX) {
           n.x = minX;
-          n.vx = Math.abs(n.vx) * 0.85 + 0.08;
+          n.vx = Math.abs(n.vx) * 0.65;
         } else if (n.x > maxX) {
           n.x = maxX;
-          n.vx = -Math.abs(n.vx) * 0.85 - 0.08;
+          n.vx = -Math.abs(n.vx) * 0.65;
         }
 
         if (n.y < minY) {
           n.y = minY;
-          n.vy = Math.abs(n.vy) * 0.85 + 0.08;
+          n.vy = Math.abs(n.vy) * 0.65;
         } else if (n.y > maxY) {
           n.y = maxY;
-          n.vy = -Math.abs(n.vy) * 0.85 - 0.08;
+          n.vy = -Math.abs(n.vy) * 0.65;
         }
       }
 

@@ -48,10 +48,10 @@
 /* 3D Gift Box Volumetric Light Beams */
 @keyframes light-ray-spin {
   0% {
-    transform: translate(-50%, -50%) rotate(0deg) scale(0.85);
+    transform: rotate(0deg);
   }
   100% {
-    transform: translate(-50%, -50%) rotate(360deg) scale(1.08);
+    transform: rotate(360deg);
   }
 }
 

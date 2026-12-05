@@ -156,37 +156,48 @@ export function GiftBox3D({ state = 'idle', size = 144, onTap }: GiftBox3DProps)
         }}
       />
 
-      {/* Volumetric God-Rays erupting AFTER the 4 flaps open */}
+      {/* Volumetric God-Rays erupting dead-center AFTER the 4 flaps open */}
       <AnimatePresence>
         {isOpening && (
           <motion.div
             aria-hidden="true"
-            initial={{ opacity: 0, scale: 0.2 }}
-            animate={{ opacity: 1, scale: 1.25 }}
+            initial={{ opacity: 0, scale: 0.25 }}
+            animate={{ opacity: 1, scale: 1.18 }}
             exit={{ opacity: 0 }}
-            transition={{ duration: 0.85, delay: 0.34, ease: [0.22, 1, 0.36, 1] }}
-            className="gift-rays pointer-events-none absolute left-1/2 top-[44%] z-10"
-            style={{ width: size * 3.1, height: size * 3.1 }}
-          />
+            transition={{ duration: 0.85, delay: 0.32, ease: [0.22, 1, 0.36, 1] }}
+            className="pointer-events-none absolute z-10"
+            style={{
+              width: size * 2.9,
+              height: size * 2.9,
+              left: '50%',
+              top: '44%',
+              marginLeft: -(size * 2.9) / 2,
+              marginTop: -(size * 2.9) / 2,
+            }}
+          >
+            <div className="gift-rays h-full w-full" />
+          </motion.div>
         )}
       </AnimatePresence>
 
-      {/* Upward Warm Light Cone rising out of the opened box */}
+      {/* Upward Soft Feathered Golden Light Cone rising dead-center out of the opened box */}
       <AnimatePresence>
         {isOpening && (
           <motion.div
             aria-hidden="true"
-            initial={{ opacity: 0, scaleY: 0.06, scaleX: 0.4 }}
-            animate={{ opacity: [0, 1, 0.94], scaleY: 1, scaleX: 1 }}
+            initial={{ opacity: 0, scaleY: 0.1, scaleX: 0.45 }}
+            animate={{ opacity: 0.95, scaleY: 1, scaleX: 1 }}
             exit={{ opacity: 0 }}
-            transition={{ duration: 0.8, delay: 0.3, ease: [0.22, 1, 0.36, 1] }}
-            className="pointer-events-none absolute bottom-[44%] left-1/2 z-30 -translate-x-1/2 origin-bottom blur-xl"
+            transition={{ duration: 0.8, delay: 0.28, ease: [0.22, 1, 0.36, 1] }}
+            className="pointer-events-none absolute z-30 origin-bottom blur-2xl"
             style={{
-              width: size * 1.65,
-              height: size * 1.95,
+              width: size * 1.45,
+              height: size * 1.65,
+              left: '50%',
+              bottom: '46%',
+              marginLeft: -(size * 1.45) / 2,
               background:
-                'linear-gradient(180deg, rgba(255,250,210,0) 0%, rgba(255,234,148,0.75) 55%, rgba(255,255,248,1) 100%)',
-              clipPath: 'polygon(10% 0%, 90% 0%, 66% 100%, 34% 100%)',
+                'radial-gradient(ellipse 60% 85% at 50% 92%, rgba(255,252,224,0.95) 0%, rgba(255,228,132,0.72) 38%, rgba(245,196,81,0.28) 68%, rgba(245,196,81,0) 100%)',
             }}
           />
         )}

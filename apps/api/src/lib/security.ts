@@ -8,7 +8,12 @@ export function normalizeOrigin(url: string): string {
 }
 
 export function getAllowedOrigins(): string[] {
-  return env.APP_PUBLIC_URL.split(',').map(normalizeOrigin).filter(Boolean);
+  const rawList = [
+    ...env.APP_PUBLIC_URL.split(','),
+    ...(process.env.RENDER_EXTERNAL_URL ? [process.env.RENDER_EXTERNAL_URL] : []),
+    ...(env.API_PUBLIC_URL ? [env.API_PUBLIC_URL] : []),
+  ];
+  return Array.from(new Set(rawList.map(normalizeOrigin).filter(Boolean)));
 }
 
 function getPathname(rawUrl: string): string {

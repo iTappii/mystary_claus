@@ -7,14 +7,17 @@ COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json ./
 COPY packages/shared/package.json ./packages/shared/
 COPY apps/api/package.json ./apps/api/
 COPY apps/web/package.json ./apps/web/
-RUN pnpm install --frozen-lockfile --filter @mystery-claus/api...
+RUN pnpm install --frozen-lockfile
 
 COPY packages/shared ./packages/shared
 COPY apps/api ./apps/api
+COPY apps/web ./apps/web
 
 RUN pnpm --filter @mystery-claus/shared build
 RUN pnpm --filter @mystery-claus/api db:generate
 RUN pnpm --filter @mystery-claus/api build
+ENV VITE_API_URL=""
+RUN pnpm --filter @mystery-claus/web build
 
 FROM node:22-alpine AS runner
 RUN apk add --no-cache openssl
@@ -31,6 +34,7 @@ COPY --from=builder --chown=node:node /app/apps/api/package.json ./apps/api/pack
 COPY --from=builder --chown=node:node /app/apps/api/dist ./apps/api/dist
 COPY --from=builder --chown=node:node /app/apps/api/prisma ./apps/api/prisma
 COPY --from=builder --chown=node:node /app/apps/api/node_modules ./apps/api/node_modules
+COPY --from=builder --chown=node:node /app/apps/web/dist ./apps/web/dist
 
 RUN mkdir -p /app/apps/api/uploads && chown -R node:node /app/apps/api/uploads
 

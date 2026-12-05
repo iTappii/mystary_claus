@@ -38,6 +38,8 @@ import { registerDetectiveRoutes } from './modules/detective/detective.routes.js
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const uploadsDir = path.resolve(__dirname, '../uploads');
+const webDistDir = path.resolve(__dirname, '../../web/dist');
+const webIndexHtmlPath = path.join(webDistDir, 'index.html');
 
 export async function buildApp() {
   if (!fs.existsSync(uploadsDir)) {
@@ -168,6 +170,38 @@ export async function buildApp() {
   await registerNotificationRoutes(app);
   await registerRevealRoutes(app);
   await registerDetectiveRoutes(app);
+
+  if (env.NODE_ENV !== 'test' && fs.existsSync(webIndexHtmlPath)) {
+    const indexHtml = fs.readFileSync(webIndexHtmlPath, 'utf-8');
+
+    await app.register(fastifyStatic, {
+      root: webDistDir,
+      prefix: '/',
+      decorateReply: false,
+      wildcard: false,
+      index: false,
+    });
+
+    app.setNotFoundHandler(async (request, reply) => {
+      const urlPath = request.url.split('?')[0] || '/';
+      if (
+        request.method === 'GET' &&
+        !urlPath.startsWith('/api/') &&
+        !urlPath.startsWith('/uploads/')
+      ) {
+        return reply
+          .header('Cache-Control', 'no-cache, no-store, must-revalidate')
+          .type('text/html; charset=utf-8')
+          .send(indexHtml);
+      }
+      return reply.status(404).send({
+        error: {
+          code: 'NOT_FOUND',
+          message: 'Route not found',
+        },
+      });
+    });
+  }
 
   return app;
 }

@@ -1,8 +1,23 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { Prisma } from '@prisma/client';
 import { Bot, InlineKeyboard } from 'grammy';
 import { env } from '../config/env.js';
 import { prisma } from '../lib/prisma.js';
 import { localeFromTelegramCode, normalizeLocale, tBackend } from '../lib/i18n.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const bundledWebIndex = path.resolve(__dirname, '../../../web/dist/index.html');
+
+function resolvePrimaryMiniAppUrl(): string {
+  const renderUrl = process.env.RENDER_EXTERNAL_URL?.trim().replace(/\/+$/, '');
+  if (renderUrl && renderUrl.startsWith('https://') && fs.existsSync(bundledWebIndex)) {
+    return renderUrl;
+  }
+  return env.APP_PUBLIC_URL.split(',')[0].trim().replace(/\/+$/, '');
+}
 
 let bot: Bot | null = null;
 
@@ -187,7 +202,7 @@ export async function startTelegramBot(): Promise<void> {
     const welcomeLocale =
       existingUser && !existingUser.isDeleted ? normalizeLocale(existingUser.locale) : tgLocale;
 
-    const primaryAppUrl = env.APP_PUBLIC_URL.split(',')[0].trim().replace(/\/$/, '');
+    const primaryAppUrl = resolvePrimaryMiniAppUrl();
     const buttonLabel = tBackend(welcomeLocale, 'app.openButton');
     const keyboard = new InlineKeyboard();
     if (primaryAppUrl.startsWith('https://')) {
@@ -213,6 +228,27 @@ export async function startTelegramBot(): Promise<void> {
     .start({
       onStart: (botInfo) => {
         logBot('info', `Started as @${botInfo.username}`);
+        if (env.NODE_ENV === 'production') {
+          const liveUrl = resolvePrimaryMiniAppUrl();
+          if (liveUrl.startsWith('https://')) {
+            void activeBot.api
+              .setChatMenuButton({
+                menu_button: {
+                  type: 'web_app',
+                  text: '🎁 Открыть',
+                  web_app: { url: `${liveUrl}/?v=2` },
+                },
+              })
+              .then(() => {
+                logBot('info', `Configured Telegram Menu Button -> ${liveUrl}`);
+              })
+              .catch((err) => {
+                logBot('warn', 'Failed to configure Telegram Menu Button automatically', {
+                  error: err instanceof Error ? err.message : String(err),
+                });
+              });
+          }
+        }
       },
     })
     .catch((err) => {

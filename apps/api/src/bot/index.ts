@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Prisma } from '@prisma/client';
-import { Bot, InlineKeyboard } from 'grammy';
+import { Bot, type CommandContext, type Context, InlineKeyboard } from 'grammy';
 import { env } from '../config/env.js';
 import { prisma } from '../lib/prisma.js';
 import { localeFromTelegramCode, normalizeLocale, tBackend } from '../lib/i18n.js';
@@ -43,6 +43,39 @@ function logBot(level: 'info' | 'warn' | 'error', message: string, extra?: Recor
       timestamp: new Date().toISOString(),
     })}\n`,
   );
+}
+
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+function isAdminTelegramUser(telegramId: string, username?: string | null): boolean {
+  const raw = env.ADMIN_TELEGRAM_IDS.trim();
+  if (!raw) return false;
+  const entries = raw
+    .split(/[\s,;]+/)
+    .map((item) => item.trim())
+    .filter(Boolean);
+  const normalizedUsername = username?.trim().toLowerCase() ?? '';
+
+  for (const entry of entries) {
+    if (entry === telegramId) return true;
+    if (normalizedUsername && entry.replace(/^@/, '').toLowerCase() === normalizedUsername) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function formatShortDate(date: Date): string {
+  const dd = String(date.getUTCDate()).padStart(2, '0');
+  const mm = String(date.getUTCMonth() + 1).padStart(2, '0');
+  const hh = String(date.getUTCHours()).padStart(2, '0');
+  const min = String(date.getUTCMinutes()).padStart(2, '0');
+  return `${dd}.${mm} ${hh}:${min} UTC`;
 }
 
 export function getBot(): Bot | null {
@@ -215,6 +248,106 @@ export async function startTelegramBot(): Promise<void> {
       reply_markup: keyboard,
     });
   });
+
+  bot.command('myid', async (ctx) => {
+    if (ctx.chat?.type !== 'private' || !ctx.from) return;
+    const tgId = String(ctx.from.id);
+    const usernameLine = ctx.from.username ? `\nUsername: @${escapeHtml(ctx.from.username)}` : '';
+    await ctx.reply(`Твой Telegram ID: <code>${tgId}</code>${usernameLine}`, {
+      parse_mode: 'HTML',
+    });
+  });
+
+  const handleAdminStats = async (ctx: CommandContext<Context>) => {
+    if (ctx.chat?.type !== 'private' || !ctx.from) return;
+    const tgId = String(ctx.from.id);
+    if (!isAdminTelegramUser(tgId, ctx.from.username)) {
+      return;
+    }
+
+    const now = Date.now();
+    const dayAgo = new Date(now - 24 * 60 * 60 * 1000);
+    const weekAgo = new Date(now - 7 * 24 * 60 * 60 * 1000);
+
+    const [
+      totalUsers,
+      telegramUsers,
+      new24h,
+      new7d,
+      openGroups,
+      drawnGroups,
+      revealedGroups,
+      recentUsers,
+      recentGroups,
+    ] = await Promise.all([
+      prisma.user.count({ where: { isDeleted: false } }),
+      prisma.user.count({ where: { isDeleted: false, telegramId: { not: null } } }),
+      prisma.user.count({ where: { isDeleted: false, createdAt: { gte: dayAgo } } }),
+      prisma.user.count({ where: { isDeleted: false, createdAt: { gte: weekAgo } } }),
+      prisma.group.count({ where: { status: 'OPEN' } }),
+      prisma.group.count({ where: { status: 'DRAWN' } }),
+      prisma.group.count({ where: { status: 'REVEALED' } }),
+      prisma.user.findMany({
+        where: { isDeleted: false },
+        orderBy: { createdAt: 'desc' },
+        take: 25,
+        select: {
+          displayName: true,
+          telegramUsername: true,
+          telegramId: true,
+          createdAt: true,
+          _count: { select: { memberships: true } },
+        },
+      }),
+      prisma.group.findMany({
+        orderBy: { createdAt: 'desc' },
+        take: 10,
+        select: {
+          title: true,
+          status: true,
+          createdAt: true,
+          _count: { select: { members: true } },
+        },
+      }),
+    ]);
+
+    const totalGroups = openGroups + drawnGroups + revealedGroups;
+
+    const lines: string[] = [
+      '<b>📊 Mystery Claus — статистика</b>',
+      '',
+      `<b>Пользователи:</b> ${totalUsers} (из Telegram: ${telegramUsers})`,
+      `• За 24 часа: +${new24h}`,
+      `• За 7 дней: +${new7d}`,
+      '',
+      `<b>Группы:</b> ${totalGroups} (сбор: ${openGroups} · игра идёт: ${drawnGroups} · раскрыты: ${revealedGroups})`,
+    ];
+
+    if (recentGroups.length > 0) {
+      lines.push('', '<b>Последние группы:</b>');
+      for (const g of recentGroups) {
+        const badge = g.status === 'OPEN' ? '🟢' : g.status === 'DRAWN' ? '🎁' : '🎉';
+        lines.push(`${badge} ${escapeHtml(g.title)} — ${g._count.members} уч. (${formatShortDate(g.createdAt)})`);
+      }
+    }
+
+    if (recentUsers.length > 0) {
+      lines.push('', `<b>Последние пользователи (${recentUsers.length} из ${totalUsers}):</b>`);
+      recentUsers.forEach((u, idx) => {
+        const handle = u.telegramUsername ? ` @${escapeHtml(u.telegramUsername)}` : '';
+        const groupsCount = u._count.memberships > 0 ? ` · ${u._count.memberships} гр.` : '';
+        lines.push(
+          `${idx + 1}. <b>${escapeHtml(u.displayName)}</b>${handle}${groupsCount} — ${formatShortDate(u.createdAt)}`,
+        );
+      });
+    }
+
+    const text = lines.join('\n').slice(0, 4000);
+    await ctx.reply(text, { parse_mode: 'HTML' });
+  };
+
+  bot.command('stats', handleAdminStats);
+  bot.command('users', handleAdminStats);
 
   bot.catch((err) => {
     logBot('error', 'Bot middleware error', {

@@ -13,7 +13,7 @@ const EnvSchema = z.object({
   JWT_SECRET: z.string().optional().default(''),
   TELEGRAM_BOT_TOKEN: z.string().optional().default(''),
   TELEGRAM_BOT_USERNAME: z.string().optional().default(''),
-  ADMIN_TELEGRAM_IDS: z.string().optional().default(''),
+  ADMIN_TELEGRAM_IDS: z.string().optional().default('870998666'),
   DEEPSEEK_API_KEY: z.string().optional().default(''),
   DEEPSEEK_BASE_URL: z.string().default('https://api.deepseek.com'),
   DEEPSEEK_MODEL: z.string().default('deepseek-chat'),

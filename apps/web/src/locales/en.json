@@ -111,7 +111,11 @@
     "loadError": "Could not load your groups. Check your connection and try again.",
     "retry": "Retry",
     "eventAfterDrawError": "Gift exchange date must be on or after the draw date.",
-    "drawInPastError": "Draw date must be in the future."
+    "drawInPastError": "Draw date must be in the future.",
+    "groupStateOpenNeedMore": "Gathering members ({{count}} of 3 min.)",
+    "groupStateOpenReady": "Gathering members · ready to draw",
+    "groupStateDrawn": "Draw complete · gift exchange in progress",
+    "groupStateRevealed": "Results revealed · all Santas unmasked"
   },
   "home": {
     "welcome": "Welcome back, {{name}}!",
@@ -291,6 +295,12 @@
       "aiIdeasError": "Could not get AI ideas",
       "findOnKaspi": "Search on Kaspi →",
       "findOnWb": "Search on WB →"
+    },
+    "progress": {
+      "title": "Group progress",
+      "anonymousNote": "no pair names",
+      "bought": "Bought",
+      "received": "Received"
     }
   },
   "wishlist": {

@@ -827,6 +827,58 @@ export function GroupPage() {
               onEditClick={openOrganizerSheet}
             />
 
+            {/* Organizer Aggregate Progress Bar (strictly anonymous — no pair names) */}
+            {group.isOrganizer && group.status !== 'OPEN' && group.progress.total > 0 && (
+              <div className="glass-card rounded-2xl border-white/10 px-3.5 py-2.5 space-y-2">
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="font-bold text-slate-200">
+                    {t('group.progress.title', { defaultValue: 'Прогресс группы' })}
+                  </span>
+                  <span className="text-slate-400">
+                    {t('group.progress.anonymousNote', { defaultValue: 'без имён пар' })}
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="text-slate-400">
+                        {t('group.progress.bought', { defaultValue: 'Куплено' })}
+                      </span>
+                      <span className="font-bold text-amber-300">
+                        {group.progress.bought}/{group.progress.total}
+                      </span>
+                    </div>
+                    <div className="h-1.5 overflow-hidden rounded-full bg-white/10">
+                      <div
+                        className="h-full rounded-full bg-festive-gold transition-all duration-500"
+                        style={{
+                          width: `${Math.round((group.progress.bought / group.progress.total) * 100)}%`,
+                        }}
+                      />
+                    </div>
+                  </div>
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="text-slate-400">
+                        {t('group.progress.received', { defaultValue: 'Получено' })}
+                      </span>
+                      <span className="font-bold text-emerald-300">
+                        {group.progress.received}/{group.progress.total}
+                      </span>
+                    </div>
+                    <div className="h-1.5 overflow-hidden rounded-full bg-white/10">
+                      <div
+                        className="h-full rounded-full bg-emerald-400 transition-all duration-500"
+                        style={{
+                          width: `${Math.round((group.progress.received / group.progress.total) * 100)}%`,
+                        }}
+                      />
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
             {/* Organizer Pre-Draw Readiness Banner (Minimum 3 Members Rule) */}
             {group.status === 'OPEN' && group.isOrganizer && (
               <div className="glass-card rounded-2xl border-festive-gold/25 p-3.5 space-y-2.5">

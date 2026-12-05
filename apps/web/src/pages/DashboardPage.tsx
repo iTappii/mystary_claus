@@ -503,33 +503,72 @@ export function DashboardPage() {
             </div>
           ) : loadingGroups ? null : (
             <div className="space-y-2">
-              {groups.map((g) => (
-                <Link
-                  key={g.id}
-                  to={`/groups/${g.id}`}
-                  className="glass-card flex items-center justify-between gap-3 rounded-2xl px-4 py-3 transition hover:border-festive-gold/45 active:scale-[0.99]"
-                >
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-1.5">
-                      <span className="truncate text-sm font-bold text-white">{g.title}</span>
-                      {g.isOrganizer && (
-                        <Crown className="h-3.5 w-3.5 shrink-0 text-festive-gold" />
-                      )}
+              {groups.map((g) => {
+                const statusInfo =
+                  g.status === 'OPEN'
+                    ? {
+                        dot: 'bg-emerald-400',
+                        textClass: 'text-emerald-300/90',
+                        label:
+                          g.memberCount < 3
+                            ? t('dashboard.groupStateOpenNeedMore', {
+                                count: g.memberCount,
+                                defaultValue: `Сбор участников (${g.memberCount} из 3 мин.)`,
+                              })
+                            : t('dashboard.groupStateOpenReady', {
+                                defaultValue: 'Сбор участников · готова к жеребьёвке',
+                              }),
+                      }
+                    : g.status === 'DRAWN'
+                      ? {
+                          dot: 'bg-festive-gold',
+                          textClass: 'text-amber-200/90',
+                          label: t('dashboard.groupStateDrawn', {
+                            defaultValue: 'Жеребьёвка прошла · обмен подарками',
+                          }),
+                        }
+                      : {
+                          dot: 'bg-sky-400',
+                          textClass: 'text-sky-300/90',
+                          label: t('dashboard.groupStateRevealed', {
+                            defaultValue: 'Итоги раскрыты · все Санты известны',
+                          }),
+                        };
+
+                return (
+                  <Link
+                    key={g.id}
+                    to={`/groups/${g.id}`}
+                    className="glass-card flex items-center justify-between gap-3 rounded-2xl px-4 py-3 transition hover:border-festive-gold/45 active:scale-[0.99]"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5">
+                        <span className="truncate text-sm font-bold text-white">{g.title}</span>
+                        {g.isOrganizer && (
+                          <Crown className="h-3.5 w-3.5 shrink-0 text-festive-gold" />
+                        )}
+                      </div>
+                      <div className="mt-0.5 flex items-center gap-2 text-[11px] text-slate-400">
+                        <span className="font-mono text-festive-gold/80">{g.inviteCode}</span>
+                        <span>·</span>
+                        <span className="inline-flex items-center gap-1">
+                          <Users className="h-3 w-3" />
+                          {g.memberCount}
+                        </span>
+                        <span>·</span>
+                        <span>{formatMoney(g.budgetAmount, g.currency, i18n.language)}</span>
+                      </div>
+                      <div
+                        className={`mt-1.5 flex items-center gap-1.5 text-[11px] font-medium ${statusInfo.textClass}`}
+                      >
+                        <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${statusInfo.dot}`} />
+                        <span className="truncate">{statusInfo.label}</span>
+                      </div>
                     </div>
-                    <div className="mt-0.5 flex items-center gap-2 text-[11px] text-slate-400">
-                      <span className="font-mono text-festive-gold/80">{g.inviteCode}</span>
-                      <span>·</span>
-                      <span className="inline-flex items-center gap-1">
-                        <Users className="h-3 w-3" />
-                        {g.memberCount}
-                      </span>
-                      <span>·</span>
-                      <span>{formatMoney(g.budgetAmount, g.currency, i18n.language)}</span>
-                    </div>
-                  </div>
-                  <ArrowRight className="h-4 w-4 shrink-0 text-slate-400" />
-                </Link>
-              ))}
+                    <ArrowRight className="h-4 w-4 shrink-0 text-slate-400" />
+                  </Link>
+                );
+              })}
             </div>
           )}
         </section>

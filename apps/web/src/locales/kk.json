@@ -112,10 +112,9 @@
     "retry": "Қайталау",
     "eventAfterDrawError": "Сыйлық тапсыру күні жеребе күнінен ерте болмауы керек.",
     "drawInPastError": "Жеребе күні болашақ уақытта болуы керек.",
-    "groupStateOpenNeedMore": "Қатысушылар жиналуда ({{count}}/3 мин.)",
-    "groupStateOpenReady": "Қатысушылар жиналды · жеребеге дайын",
-    "groupStateDrawn": "Жеребе өтті · сыйлық алмасу жүріп жатыр",
-    "groupStateRevealed": "Нәтижелер ашылды · барлық Санта белгілі"
+    "groupStateDrawn": "Ойын жүріп жатыр",
+    "groupStateRevealed": "Нәтижелер ашылды",
+    "groupStateOpen": "Қатысушылар жиналуда"
   },
   "home": {
     "welcome": "Қош келдіңіз, {{name}}!",

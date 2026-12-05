@@ -112,10 +112,9 @@
     "retry": "Повторить",
     "eventAfterDrawError": "Дата вручения подарков должна быть не раньше даты жеребьёвки.",
     "drawInPastError": "Дата жеребьёвки должна быть в будущем.",
-    "groupStateOpenNeedMore": "Сбор участников ({{count}} из 3 мин.)",
-    "groupStateOpenReady": "Сбор участников · готова к жеребьёвке",
-    "groupStateDrawn": "Жеребьёвка прошла · обмен подарками",
-    "groupStateRevealed": "Итоги раскрыты · все Санты известны"
+    "groupStateDrawn": "Игра идёт",
+    "groupStateRevealed": "Итоги раскрыты",
+    "groupStateOpen": "Сбор участников"
   },
   "home": {
     "welcome": "С возвращением, {{name}}!",

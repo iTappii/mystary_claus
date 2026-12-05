@@ -112,10 +112,9 @@
     "retry": "Retry",
     "eventAfterDrawError": "Gift exchange date must be on or after the draw date.",
     "drawInPastError": "Draw date must be in the future.",
-    "groupStateOpenNeedMore": "Gathering members ({{count}} of 3 min.)",
-    "groupStateOpenReady": "Gathering members · ready to draw",
-    "groupStateDrawn": "Draw complete · gift exchange in progress",
-    "groupStateRevealed": "Results revealed · all Santas unmasked"
+    "groupStateDrawn": "In progress",
+    "groupStateRevealed": "Revealed",
+    "groupStateOpen": "Gathering members"
   },
   "home": {
     "welcome": "Welcome back, {{name}}!",

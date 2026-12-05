@@ -509,29 +509,23 @@ export function DashboardPage() {
                     ? {
                         dot: 'bg-emerald-400',
                         textClass: 'text-emerald-300/90',
-                        label:
-                          g.memberCount < 3
-                            ? t('dashboard.groupStateOpenNeedMore', {
-                                count: g.memberCount,
-                                defaultValue: `Сбор участников (${g.memberCount} из 3 мин.)`,
-                              })
-                            : t('dashboard.groupStateOpenReady', {
-                                defaultValue: 'Сбор участников · готова к жеребьёвке',
-                              }),
+                        label: t('dashboard.groupStateOpen', {
+                          defaultValue: 'Сбор участников',
+                        }),
                       }
                     : g.status === 'DRAWN'
                       ? {
                           dot: 'bg-festive-gold',
                           textClass: 'text-amber-200/90',
                           label: t('dashboard.groupStateDrawn', {
-                            defaultValue: 'Жеребьёвка прошла · обмен подарками',
+                            defaultValue: 'Игра идёт',
                           }),
                         }
                       : {
                           dot: 'bg-sky-400',
                           textClass: 'text-sky-300/90',
                           label: t('dashboard.groupStateRevealed', {
-                            defaultValue: 'Итоги раскрыты · все Санты известны',
+                            defaultValue: 'Итоги раскрыты',
                           }),
                         };
 

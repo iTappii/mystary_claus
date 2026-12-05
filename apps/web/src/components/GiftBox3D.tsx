@@ -501,9 +501,10 @@ export function GiftBox3D({ state = 'idle', size = 144, onTap }: GiftBox3DProps)
                 transformStyle: 'preserve-3d',
               }}
             >
+              {/* Outer lush layer: 4 big diagonal loops */}
               {[0, 90, 180, 270].map((deg) => (
                 <div
-                  key={deg}
+                  key={`outer-${deg}`}
                   className="absolute left-1/2 top-1/2"
                   style={{
                     transform: `translate(-50%, -50%) rotateZ(${deg + 45}deg)`,
@@ -512,19 +513,43 @@ export function GiftBox3D({ state = 'idle', size = 144, onTap }: GiftBox3DProps)
                 >
                   <div
                     style={{
-                      width: Math.round(size * 0.4),
-                      height: Math.round(size * 0.28),
-                      borderRadius: '9999px 9999px 42% 42%',
+                      width: Math.round(size * 0.48),
+                      height: Math.round(size * 0.34),
+                      borderRadius: '9999px 9999px 44% 44%',
                       border: '6px solid #fde68a',
                       background:
-                        'linear-gradient(145deg, rgba(255,245,204,0.96) 0%, rgba(245,196,81,0.92) 52%, rgba(176,112,14,0.96) 100%)',
-                      transform: 'translateX(18px) rotateX(-58deg) rotateY(-10deg) translateZ(18px)',
-                      boxShadow: '0 8px 18px rgba(0,0,0,0.36)',
+                        'linear-gradient(145deg, rgba(255,248,214,0.98) 0%, rgba(245,196,81,0.94) 50%, rgba(168,104,12,0.97) 100%)',
+                      transform: 'translateX(22px) rotateX(-52deg) rotateY(-8deg) translateZ(20px)',
+                      boxShadow: '0 10px 20px rgba(0,0,0,0.38)',
                     }}
                   />
                 </div>
               ))}
-              {[25, -25].map((tailDeg) => (
+              {/* Inner puffy crown layer: 4 cardinal raised loops */}
+              {[0, 90, 180, 270].map((deg) => (
+                <div
+                  key={`inner-${deg}`}
+                  className="absolute left-1/2 top-1/2"
+                  style={{
+                    transform: `translate(-50%, -50%) rotateZ(${deg}deg)`,
+                    transformStyle: 'preserve-3d',
+                  }}
+                >
+                  <div
+                    style={{
+                      width: Math.round(size * 0.36),
+                      height: Math.round(size * 0.25),
+                      borderRadius: '9999px 9999px 42% 42%',
+                      border: '5px solid #fef08a',
+                      background:
+                        'linear-gradient(145deg, rgba(255,251,226,0.98) 0%, rgba(250,204,88,0.94) 52%, rgba(180,116,16,0.96) 100%)',
+                      transform: 'translateX(15px) rotateX(-64deg) rotateY(-10deg) translateZ(25px)',
+                      boxShadow: '0 6px 14px rgba(0,0,0,0.32)',
+                    }}
+                  />
+                </div>
+              ))}
+              {[28, -28].map((tailDeg) => (
                 <div
                   key={tailDeg}
                   className="absolute left-1/2 top-1/2"
@@ -535,13 +560,13 @@ export function GiftBox3D({ state = 'idle', size = 144, onTap }: GiftBox3DProps)
                 >
                   <div
                     style={{
-                      width: Math.round(size * 0.34),
-                      height: Math.round(size * 0.11),
+                      width: Math.round(size * 0.4),
+                      height: Math.round(size * 0.13),
                       borderRadius: '4px 9999px 9999px 4px',
                       background:
                         'linear-gradient(90deg, #b87410 0%, #f5c451 45%, #fff0b3 85%, #d99b26 100%)',
-                      transform: 'translateX(22px) rotateX(-16deg) translateZ(6px)',
-                      boxShadow: '0 4px 10px rgba(0,0,0,0.28)',
+                      transform: 'translateX(26px) rotateX(-14deg) translateZ(7px)',
+                      boxShadow: '0 5px 12px rgba(0,0,0,0.3)',
                     }}
                   />
                 </div>
@@ -549,12 +574,12 @@ export function GiftBox3D({ state = 'idle', size = 144, onTap }: GiftBox3DProps)
               <div
                 className="relative rounded-full"
                 style={{
-                  width: Math.round(size * 0.21),
-                  height: Math.round(size * 0.21),
+                  width: Math.round(size * 0.24),
+                  height: Math.round(size * 0.24),
                   background:
                     'radial-gradient(circle at 34% 30%, #fffbeb 0%, #f7cb5e 52%, #a86c0e 100%)',
-                  transform: 'translateZ(22px)',
-                  boxShadow: '0 6px 14px rgba(0,0,0,0.48), inset 0 1px 3px rgba(255,255,255,0.85)',
+                  transform: 'translateZ(28px)',
+                  boxShadow: '0 6px 16px rgba(0,0,0,0.5), inset 0 1px 3px rgba(255,255,255,0.9)',
                 }}
               />
             </motion.div>

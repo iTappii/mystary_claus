@@ -155,7 +155,10 @@ export function DetectiveRevealTab({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  // Interactive modals / inspect states
+  // Interactive camera zoom / modals state
+  const [zoomTarget, setZoomTarget] = useState<
+    { kind: 'branch'; idx: number } | { kind: 'center' } | null
+  >(null);
   const [inspectedRound, setInspectedRound] = useState<DetectiveRoundDto | null>(null);
   const [guessModalOpen, setGuessModalOpen] = useState(false);
   const [guessingId, setGuessingId] = useState<string | null>(null);
@@ -409,6 +412,26 @@ export function DetectiveRevealTab({
 
   const santaNoteRounds = rounds.filter((r) => r.clueType === 'SANTA_NOTE');
 
+  // Camera zoom target transform for the corkboard interior
+  const cameraAnimate = (() => {
+    if (!zoomTarget) {
+      return { scale: 1, x: '0%', y: '0%' };
+    }
+    if (zoomTarget.kind === 'center') {
+      return { scale: 2.05, x: '0%', y: '0%' };
+    }
+    const slot = BRANCH_SLOTS[zoomTarget.idx];
+    const scale = 2.25;
+    return {
+      scale,
+      x: `${(50 - slot.x) * 1.9}%`,
+      y: `${(50 - slot.y) * 1.9}%`,
+    };
+  })();
+
+  const zoomedRound =
+    zoomTarget?.kind === 'branch' ? boardRounds[zoomTarget.idx] ?? null : null;
+
   return (
     <div className="space-y-4">
       {error && (
@@ -465,199 +488,343 @@ export function DetectiveRevealTab({
             ))}
           </div>
 
-          {/* Corkboard Interior Canvas */}
-          <div className="detective-corkboard relative h-[310px] w-full overflow-hidden rounded-[16px]">
-            {/* Decorative Background Sticky Notes & Taped Clippings for Atmosphere */}
-            <div
-              aria-hidden="true"
-              className="detective-sticky pointer-events-none absolute left-[35%] top-[10%] h-12 w-12 -rotate-6 rounded-[2px] p-1.5 opacity-85"
+          {/* Corkboard Interior Canvas with Cinematic Camera Zoom */}
+          <div
+            onClick={() => {
+              if (zoomTarget) {
+                triggerHaptic('light');
+                setZoomTarget(null);
+              }
+            }}
+            className="detective-corkboard relative h-[316px] w-full overflow-hidden rounded-[16px]"
+          >
+            {/* Camera Layer: smoothly zooms into clicked sheet and returns on side-click */}
+            <motion.div
+              animate={cameraAnimate}
+              transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }}
+              style={{ transformOrigin: '50% 50%' }}
+              className="relative h-full w-full"
             >
-              <span className="block h-1.5 w-1.5 mx-auto rounded-full bg-red-600 shadow" />
-              <p className="mt-1 text-center font-mono text-[8px] font-bold text-amber-950/75">
-                2026
-              </p>
-              <p className="text-center text-[10px]">❄️</p>
-            </div>
-
-            <div
-              aria-hidden="true"
-              className="detective-sticky pointer-events-none absolute bottom-[10%] left-[37%] h-14 w-14 rotate-3 rounded-[2px] p-1.5 opacity-90"
-            >
-              <span className="block h-1.5 w-1.5 mx-auto rounded-full bg-red-600 shadow" />
-              <p className="mt-1 text-center font-mono text-[7px] font-extrabold uppercase tracking-tighter text-red-900/80">
-                TOP SECRET
-              </p>
-              <div className="mt-1 space-y-0.5 opacity-40">
-                <div className="h-0.5 w-full bg-amber-950" />
-                <div className="h-0.5 w-3/4 bg-amber-950" />
+              {/* Decorative Background Sticky Notes & Taped Clippings for Atmosphere */}
+              <div
+                aria-hidden="true"
+                className="detective-sticky pointer-events-none absolute left-[35%] top-[10%] h-12 w-12 -rotate-6 rounded-[2px] p-1.5 opacity-85"
+              >
+                <span className="mx-auto block h-1.5 w-1.5 rounded-full bg-red-600 shadow" />
+                <p className="mt-1 text-center font-mono text-[8px] font-bold text-amber-950/75">
+                  2026
+                </p>
+                <p className="text-center text-[10px]">❄️</p>
               </div>
-            </div>
 
-            <div
-              aria-hidden="true"
-              className="detective-paper pointer-events-none absolute right-[32%] top-[14%] h-10 w-10 rotate-12 rounded-[2px] p-1 opacity-75"
-            >
-              <span className="block h-1.5 w-1.5 mx-auto rounded-full bg-red-600" />
-              <p className="mt-1 text-center text-[10px]">🎄</p>
-            </div>
+              <div
+                aria-hidden="true"
+                className="detective-sticky pointer-events-none absolute bottom-[10%] left-[37%] h-14 w-14 rotate-3 rounded-[2px] p-1.5 opacity-90"
+              >
+                <span className="mx-auto block h-1.5 w-1.5 rounded-full bg-red-600 shadow" />
+                <p className="mt-1 text-center font-mono text-[7px] font-extrabold uppercase tracking-tighter text-red-900/80">
+                  TOP SECRET
+                </p>
+                <div className="mt-1 space-y-0.5 opacity-40">
+                  <div className="h-0.5 w-full bg-amber-950" />
+                  <div className="h-0.5 w-3/4 bg-amber-950" />
+                </div>
+              </div>
 
-            <div
-              aria-hidden="true"
-              className="detective-paper pointer-events-none absolute bottom-[12%] right-[33%] h-10 w-11 -rotate-6 rounded-[2px] p-1 opacity-80"
-            >
-              <span className="block h-1.5 w-1.5 mx-auto rounded-full bg-red-600" />
-              <p className="mt-1 text-center font-mono text-[7px] font-bold text-slate-700">
-                CLUE
-              </p>
-            </div>
+              <div
+                aria-hidden="true"
+                className="detective-paper pointer-events-none absolute right-[32%] top-[14%] h-10 w-10 rotate-12 rounded-[2px] p-1 opacity-75"
+              >
+                <span className="mx-auto block h-1.5 w-1.5 rounded-full bg-red-600" />
+                <p className="mt-1 text-center text-[10px]">🎄</p>
+              </div>
 
-            {/* Red Detective Strings (SVG connecting all main branches + center dossier) */}
-            <svg
-              aria-hidden="true"
-              viewBox="0 0 100 100"
-              preserveAspectRatio="none"
-              className="pointer-events-none absolute inset-0 z-10 h-full w-full"
-            >
-              {/* Cross-branch investigation web */}
-              <line x1="19" y1="24" x2="81" y2="25" stroke="#dc2626" strokeWidth="0.6" strokeOpacity="0.65" />
-              <line x1="19" y1="24" x2="18" y2="76" stroke="#dc2626" strokeWidth="0.55" strokeOpacity="0.55" />
-              <line x1="81" y1="25" x2="82" y2="75" stroke="#dc2626" strokeWidth="0.55" strokeOpacity="0.55" />
-              <line x1="18" y1="76" x2="82" y2="75" stroke="#dc2626" strokeWidth="0.6" strokeOpacity="0.65" />
+              <div
+                aria-hidden="true"
+                className="detective-paper pointer-events-none absolute bottom-[12%] right-[33%] h-10 w-11 -rotate-6 rounded-[2px] p-1 opacity-80"
+              >
+                <span className="mx-auto block h-1.5 w-1.5 rounded-full bg-red-600" />
+                <p className="mt-1 text-center font-mono text-[7px] font-bold text-slate-700">
+                  CLUE
+                </p>
+              </div>
 
-              {/* Main red strings from each branch directly to Center Secret Santa Dossier */}
+              {/* Red Detective Strings (SVG connecting all main branches + center dossier) */}
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 100 100"
+                preserveAspectRatio="none"
+                className="pointer-events-none absolute inset-0 z-10 h-full w-full"
+              >
+                <line x1="19" y1="24" x2="81" y2="25" stroke="#dc2626" strokeWidth="0.6" strokeOpacity="0.65" />
+                <line x1="19" y1="24" x2="18" y2="76" stroke="#dc2626" strokeWidth="0.55" strokeOpacity="0.55" />
+                <line x1="81" y1="25" x2="82" y2="75" stroke="#dc2626" strokeWidth="0.55" strokeOpacity="0.55" />
+                <line x1="18" y1="76" x2="82" y2="75" stroke="#dc2626" strokeWidth="0.6" strokeOpacity="0.65" />
+
+                {BRANCH_SLOTS.map((slot, idx) => {
+                  const hasClue = Boolean(boardRounds[idx]?.receivedClue);
+                  return (
+                    <line
+                      key={slot.id}
+                      x1={slot.x}
+                      y1={slot.y}
+                      x2={CENTER_POS.x}
+                      y2={CENTER_POS.y}
+                      stroke={hasClue ? '#ef4444' : '#991b1b'}
+                      strokeWidth={hasClue ? '0.95' : '0.65'}
+                      strokeDasharray={hasClue ? undefined : '2 1.5'}
+                      strokeOpacity={hasClue ? 0.92 : 0.65}
+                    />
+                  );
+                })}
+              </svg>
+
+              {/* 4 Main Investigation Branch Clue Sheets (Static wrapper prevents any hover drift!) */}
               {BRANCH_SLOTS.map((slot, idx) => {
-                const hasClue = Boolean(boardRounds[idx]?.receivedClue);
+                const round = boardRounds[idx];
+                const clue = round?.receivedClue;
+                const isUnlocked = Boolean(clue);
+
                 return (
-                  <line
+                  <div
                     key={slot.id}
-                    x1={slot.x}
-                    y1={slot.y}
-                    x2={CENTER_POS.x}
-                    y2={CENTER_POS.y}
-                    stroke={hasClue ? '#ef4444' : '#991b1b'}
-                    strokeWidth={hasClue ? '0.95' : '0.65'}
-                    strokeDasharray={hasClue ? undefined : '2 1.5'}
-                    strokeOpacity={hasClue ? 0.92 : 0.65}
-                  />
+                    style={{
+                      left: `${slot.x}%`,
+                      top: `${slot.y}%`,
+                      transform: `translate(-50%, -50%) rotate(${slot.rotate}deg)`,
+                    }}
+                    className="absolute z-20"
+                  >
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        triggerHaptic('selection');
+                        setZoomTarget({ kind: 'branch', idx });
+                      }}
+                      className="detective-paper flex h-[92px] w-[86px] cursor-pointer flex-col items-center justify-between rounded-[4px] p-2 text-center transition-transform duration-200 hover:scale-105 active:scale-95"
+                    >
+                      {/* Glossy 3D Red Pushpin */}
+                      <span
+                        aria-hidden="true"
+                        className="-mt-3 h-3 w-3 rounded-full border border-red-900 bg-gradient-to-br from-red-400 via-red-600 to-red-800 shadow-[0_2px_4px_rgba(0,0,0,0.6)]"
+                      />
+
+                      {isUnlocked && round ? (
+                        <div className="flex flex-1 flex-col items-center justify-center overflow-hidden">
+                          <span className="line-clamp-1 text-[8px] font-extrabold uppercase tracking-wider text-red-700">
+                            #{round.orderIndex} {round.title}
+                          </span>
+                          <p className="mt-1 line-clamp-3 text-[9.5px] font-bold leading-tight text-slate-900">
+                            {clue!.content}
+                          </p>
+                        </div>
+                      ) : round ? (
+                        <div className="flex flex-1 flex-col items-center justify-center">
+                          <span className="line-clamp-1 text-[8px] font-extrabold uppercase text-amber-800">
+                            #{round.orderIndex} {round.title}
+                          </span>
+                          <span className="mt-0.5 font-serif text-2xl font-black text-red-800/80">
+                            ?
+                          </span>
+                          <span className="text-[7.5px] font-semibold text-slate-600">
+                            {t('detective.waitingClueShort', { defaultValue: 'Ждём улику' })}
+                          </span>
+                        </div>
+                      ) : (
+                        <div className="flex flex-1 flex-col items-center justify-center">
+                          <span className="font-serif text-3xl font-black text-slate-800/80">?</span>
+                          <span className="text-[7.5px] font-semibold uppercase tracking-wide text-slate-500">
+                            {t('detective.branchLabel', { num: idx + 1, defaultValue: `Улика #${idx + 1}` })}
+                          </span>
+                        </div>
+                      )}
+                    </button>
+                  </div>
                 );
               })}
-            </svg>
 
-            {/* 4 Main Investigation Branch Clue Sheets (Large Paper Sheets with big '?' or Unlocked Clue) */}
-            {BRANCH_SLOTS.map((slot, idx) => {
-              const round = boardRounds[idx];
-              const clue = round?.receivedClue;
-              const isUnlocked = Boolean(clue);
-
-              return (
-                <motion.button
-                  key={slot.id}
+              {/* Center Focal Dossier Polaroid (Static wrapper prevents any hover drift!) */}
+              <div
+                style={{ left: '50%', top: '50%', transform: 'translate(-50%, -50%)' }}
+                className="absolute z-30"
+              >
+                <button
                   type="button"
-                  whileHover={{ scale: 1.05, zIndex: 35 }}
-                  whileTap={{ scale: 0.96 }}
-                  onClick={() => {
-                    if (round) {
-                      triggerHaptic('light');
-                      setInspectedRound(round);
-                    }
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    triggerHaptic('selection');
+                    setZoomTarget({ kind: 'center' });
                   }}
-                  style={{
-                    left: `${slot.x}%`,
-                    top: `${slot.y}%`,
-                    transform: `translate(-50%, -50%) rotate(${slot.rotate}deg)`,
-                  }}
-                  className={`detective-paper absolute z-20 flex h-[92px] w-[86px] flex-col items-center justify-between rounded-[4px] p-2 text-center transition ${
-                    round ? 'cursor-pointer' : 'cursor-default opacity-90'
+                  className={`detective-polaroid flex h-[118px] w-[104px] cursor-pointer flex-col items-center justify-between rounded-[6px] border-2 p-2 text-center transition-transform duration-200 hover:scale-105 active:scale-95 ${
+                    solvedSanta
+                      ? 'border-festive-gold shadow-[0_0_24px_rgba(245,196,81,0.55)]'
+                      : 'border-slate-200/85'
                   }`}
                 >
-                  {/* Glossy 3D Red Pushpin */}
                   <span
                     aria-hidden="true"
-                    className="h-3 w-3 -mt-3 rounded-full border border-red-900 bg-gradient-to-br from-red-400 via-red-600 to-red-800 shadow-[0_2px_4px_rgba(0,0,0,0.6)]"
+                    className="-mt-3.5 h-3.5 w-3.5 rounded-full border border-red-950 bg-gradient-to-br from-rose-400 via-red-600 to-red-900 shadow-[0_3px_6px_rgba(0,0,0,0.75)]"
                   />
 
-                  {isUnlocked && round ? (
-                    <div className="flex flex-1 flex-col items-center justify-center overflow-hidden">
-                      <span className="text-[8px] font-extrabold uppercase tracking-wider text-red-700 line-clamp-1">
-                        #{round.orderIndex} {round.title}
-                      </span>
-                      <p className="mt-1 text-[9.5px] font-bold leading-tight text-slate-900 line-clamp-3">
-                        {clue!.content}
-                      </p>
-                    </div>
-                  ) : round ? (
-                    <div className="flex flex-1 flex-col items-center justify-center">
-                      <span className="text-[8px] font-extrabold uppercase text-amber-800 line-clamp-1">
-                        #{round.orderIndex} {round.title}
-                      </span>
-                      <span className="mt-0.5 font-serif text-2xl font-black text-red-800/80">
-                        ?
-                      </span>
-                      <span className="text-[7.5px] font-semibold text-slate-600">
-                        {t('detective.waitingClueShort', { defaultValue: 'Ждём улику' })}
+                  {solvedSanta ? (
+                    <div className="flex flex-1 flex-col items-center justify-center gap-1">
+                      <Avatar
+                        avatarUrl={solvedSanta.avatarUrl}
+                        name={solvedSanta.displayName}
+                        size="md"
+                        className="!h-11 !w-11 ring-2 ring-festive-gold"
+                      />
+                      <span className="max-w-[90px] truncate text-[10px] font-extrabold text-festive-gold">
+                        {solvedSanta.displayName}
                       </span>
                     </div>
                   ) : (
                     <div className="flex flex-1 flex-col items-center justify-center">
-                      <span className="font-serif text-3xl font-black text-slate-800/80">?</span>
-                      <span className="text-[7.5px] font-semibold uppercase tracking-wide text-slate-500">
-                        {t('detective.branchLabel', { num: idx + 1, defaultValue: `Улика #${idx + 1}` })}
+                      <div className="flex h-12 w-12 items-center justify-center rounded-full border border-dashed border-festive-gold/60 bg-festive-gold/10 text-festive-gold">
+                        <span className="font-serif text-3xl font-black">?</span>
+                      </div>
+                      <span className="mt-1.5 text-[9px] font-extrabold uppercase tracking-wide text-amber-100">
+                        {status === 'OPEN'
+                          ? t('detective.lockedCenter', { defaultValue: 'Досье закрыто' })
+                          : t('detective.guessCenter', { defaultValue: 'Кто Санта?' })}
                       </span>
                     </div>
                   )}
-                </motion.button>
-              );
-            })}
+                </button>
+              </div>
+            </motion.div>
 
-            {/* Center Focal Dossier Polaroid ("Who is my Secret Santa?") */}
-            <motion.button
-              type="button"
-              whileHover={{ scale: 1.04 }}
-              whileTap={{ scale: 0.96 }}
-              onClick={() => {
-                if (canGuess) {
-                  triggerHaptic('selection');
-                  setGuessModalOpen(true);
-                }
-              }}
-              style={{ left: '50%', top: '50%', transform: 'translate(-50%, -50%)' }}
-              className={`detective-polaroid absolute z-30 flex h-[118px] w-[104px] flex-col items-center justify-between rounded-[6px] border-2 p-2 text-center ${
-                solvedSanta
-                  ? 'border-festive-gold shadow-[0_0_24px_rgba(245,196,81,0.55)]'
-                  : 'border-slate-200/85'
-              }`}
-            >
-              {/* Top Red Pushpin */}
-              <span
-                aria-hidden="true"
-                className="h-3.5 w-3.5 -mt-3.5 rounded-full border border-red-950 bg-gradient-to-br from-rose-400 via-red-600 to-red-900 shadow-[0_3px_6px_rgba(0,0,0,0.75)]"
-              />
+            {/* === FOCUSED SHORT DOSSIER OVERLAY (Click anywhere to the side to zoom back out!) === */}
+            <AnimatePresence>
+              {zoomTarget && (
+                <motion.div
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: 0.25 }}
+                  onClick={() => {
+                    triggerHaptic('light');
+                    setZoomTarget(null);
+                  }}
+                  className="absolute inset-0 z-40 flex items-center justify-center bg-black/45 p-4 backdrop-blur-[2px]"
+                >
+                  {zoomTarget.kind === 'branch' ? (
+                    <motion.div
+                      initial={{ opacity: 0, scale: 0.86, y: 10 }}
+                      animate={{ opacity: 1, scale: 1, y: 0 }}
+                      exit={{ opacity: 0, scale: 0.88 }}
+                      transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
+                      onClick={(e) => e.stopPropagation()}
+                      className="detective-paper relative w-[235px] rounded-xl p-4 text-slate-900 shadow-2xl"
+                    >
+                      <span
+                        aria-hidden="true"
+                        className="absolute -top-2.5 left-1/2 h-4 w-4 -translate-x-1/2 rounded-full border border-red-900 bg-gradient-to-br from-red-400 to-red-700 shadow"
+                      />
+                      <p className="text-[10px] font-extrabold uppercase tracking-wider text-red-700">
+                        {t('detective.branchLabel', {
+                          num: zoomTarget.idx + 1,
+                          defaultValue: `Улика #${zoomTarget.idx + 1}`,
+                        })}
+                      </p>
+                      <h4 className="mt-1 text-sm font-extrabold text-slate-900">
+                        {zoomedRound
+                          ? zoomedRound.title
+                          : t('detective.lockedCenter', { defaultValue: 'Досье закрыто' })}
+                      </h4>
 
-              {solvedSanta ? (
-                <div className="flex flex-1 flex-col items-center justify-center gap-1">
-                  <Avatar
-                    avatarUrl={solvedSanta.avatarUrl}
-                    name={solvedSanta.displayName}
-                    size="md"
-                    className="!h-11 !w-11 ring-2 ring-festive-gold"
-                  />
-                  <span className="max-w-[90px] truncate text-[10px] font-extrabold text-festive-gold">
-                    {solvedSanta.displayName}
-                  </span>
-                </div>
-              ) : (
-                <div className="flex flex-1 flex-col items-center justify-center">
-                  <div className="flex h-12 w-12 items-center justify-center rounded-full border border-dashed border-festive-gold/60 bg-festive-gold/10 text-festive-gold">
-                    <span className="font-serif text-3xl font-black">?</span>
-                  </div>
-                  <span className="mt-1.5 text-[9px] font-extrabold uppercase tracking-wide text-amber-100">
-                    {status === 'OPEN'
-                      ? t('detective.lockedCenter', { defaultValue: 'Досье закрыто' })
-                      : t('detective.guessCenter', { defaultValue: 'Кто Санта?' })}
-                  </span>
-                </div>
+                      <div className="mt-2.5 rounded-lg border border-amber-900/20 bg-amber-50/90 p-2.5">
+                        {zoomedRound?.receivedClue ? (
+                          <p className="text-xs font-bold leading-relaxed text-slate-900">
+                            «{zoomedRound.receivedClue.content}»
+                          </p>
+                        ) : zoomedRound ? (
+                          <p className="text-[11px] leading-relaxed text-slate-700">
+                            {zoomedRound.prompt}
+                            <span className="mt-1 block italic text-slate-500">
+                              {t('detective.waitingClueShort', { defaultValue: 'Ждём улику' })}
+                            </span>
+                          </p>
+                        ) : (
+                          <p className="text-[11px] leading-relaxed text-slate-600">
+                            {status === 'OPEN'
+                              ? t('detective.preDrawDesc')
+                              : t('detective.clueNotYetSent')}
+                          </p>
+                        )}
+                      </div>
+
+                      <p className="mt-2.5 text-center text-[10px] font-medium text-slate-500">
+                        ← Нажми сбоку, чтобы вернуть общий вид
+                      </p>
+                    </motion.div>
+                  ) : (
+                    <motion.div
+                      initial={{ opacity: 0, scale: 0.86, y: 10 }}
+                      animate={{ opacity: 1, scale: 1, y: 0 }}
+                      exit={{ opacity: 0, scale: 0.88 }}
+                      transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
+                      onClick={(e) => e.stopPropagation()}
+                      className="detective-polaroid relative w-[240px] rounded-2xl border-2 border-festive-gold/60 p-4 text-center text-white shadow-2xl space-y-2.5"
+                    >
+                      <span
+                        aria-hidden="true"
+                        className="absolute -top-2.5 left-1/2 h-4 w-4 -translate-x-1/2 rounded-full border border-red-900 bg-gradient-to-br from-rose-400 to-red-800 shadow"
+                      />
+                      {solvedSanta ? (
+                        <>
+                          <div className="flex justify-center">
+                            <Avatar
+                              avatarUrl={solvedSanta.avatarUrl}
+                              name={solvedSanta.displayName}
+                              size="lg"
+                            />
+                          </div>
+                          <p className="text-xs font-bold uppercase tracking-wider text-festive-gold">
+                            {t('detective.solvedTitle')}
+                          </p>
+                          <p className="text-base font-extrabold text-white">
+                            {solvedSanta.displayName} 🎉
+                          </p>
+                        </>
+                      ) : (
+                        <>
+                          <p className="text-[10px] font-extrabold uppercase tracking-wider text-festive-gold">
+                            {status === 'OPEN'
+                              ? t('detective.lockedCenter')
+                              : t('detective.yourInvestigation')}
+                          </p>
+                          <p className="text-xs leading-relaxed text-slate-300">
+                            {status === 'OPEN'
+                              ? t('detective.preDrawTitle')
+                              : t('detective.attemptsCounter', {
+                                  remaining: data?.attemptsRemaining ?? 0,
+                                  total: data?.guessAttemptsLimit ?? 3,
+                                })}
+                          </p>
+                          {canGuess && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setZoomTarget(null);
+                                setGuessModalOpen(true);
+                              }}
+                              className="w-full rounded-xl bg-gradient-to-r from-festive-red to-rose-600 py-2 text-xs font-extrabold text-white shadow"
+                            >
+                              {t('detective.guessButton')}
+                            </button>
+                          )}
+                        </>
+                      )}
+                      <p className="text-[10px] text-slate-400">
+                        ← Нажми сбоку, чтобы вернуть общий вид
+                      </p>
+                    </motion.div>
+                  )}
+                </motion.div>
               )}
-            </motion.button>
+            </AnimatePresence>
           </div>
         </div>
 

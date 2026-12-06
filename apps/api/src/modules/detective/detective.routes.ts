@@ -327,6 +327,7 @@ export async function registerDetectiveRoutes(app: FastifyInstance): Promise<voi
             revealedSantaVibe: null,
             matchCount: null,
           },
+          santaChatQuota: { allowed: 0, used: 0, remaining: 0 },
           suspectMarks: [],
           ...(isOrganizer
             ? {
@@ -510,6 +511,19 @@ export async function registerDetectiveRoutes(app: FastifyInstance): Promise<voi
         },
       );
 
+      const completedMiniGamesCount = miniGames.filter((g) => g.completed).length;
+      const santaChatUsed = receivedAssignment
+        ? await prisma.anonymousMessage.count({
+            where: { assignmentId: receivedAssignment.id, senderRole: 'RECEIVER' },
+          })
+        : 0;
+      const santaChatAllowed = completedMiniGamesCount * 2;
+      const santaChatQuota = {
+        allowed: santaChatAllowed,
+        used: santaChatUsed,
+        remaining: Math.max(0, santaChatAllowed - santaChatUsed),
+      };
+
       const mySantaAnswers = parseVibeAnswers(givenAssignment?.vibeProfile?.santaAnswers);
       const incomingSantaAnswers = parseVibeAnswers(receivedAssignment?.vibeProfile?.santaAnswers);
       const receiverVibeGuesses = parseVibeAnswers(receivedAssignment?.vibeProfile?.receiverGuesses);
@@ -547,6 +561,7 @@ export async function registerDetectiveRoutes(app: FastifyInstance): Promise<voi
           revealedSantaVibe: vibeCompleted ? incomingSantaAnswers : null,
           matchCount: vibeCompleted ? (receivedAssignment?.vibeProfile?.matchCount ?? null) : null,
         },
+        santaChatQuota,
         suspectMarks: suspectMarks.map((m) => ({
           suspectMemberId: m.suspectMemberId,
           status: m.status as 'NEUTRAL' | 'SUSPECT' | 'RULED_OUT',

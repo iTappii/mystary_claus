@@ -566,6 +566,9 @@
     "writeSantaSent": "Sent to your Secret Santa in chat!",
     "openSantaChatBtn": "Open chat with Secret Santa",
     "miniGameComingSoon": "Mini-game will be available soon",
-    "miniGameComingSoonIn": "Available soon · in {{time}}"
+    "miniGameComingSoonIn": "Available soon · in {{time}}",
+    "santaQuotaLabel": "Messages to Santa left: {{remaining}} of {{allowed}}",
+    "santaQuotaExhausted": "Message limit reached — beat the next mini-game to unlock +2 more messages!",
+    "writeSantaQuotaDesc": "Each won mini-game grants +2 messages to Santa. Remaining: {{remaining}} of {{allowed}}."
   }
 }

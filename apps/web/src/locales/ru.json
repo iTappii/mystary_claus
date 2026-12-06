@@ -566,6 +566,9 @@
     "writeSantaSent": "Отправлено твоему Тайному Санте в чат!",
     "openSantaChatBtn": "Открыть чат с Тайным Сантой",
     "miniGameComingSoon": "Мини-игра скоро будет доступна",
-    "miniGameComingSoonIn": "Скоро будет доступна · через {{time}}"
+    "miniGameComingSoonIn": "Скоро будет доступна · через {{time}}",
+    "santaQuotaLabel": "Осталось сообщений Санте: {{remaining}} из {{allowed}}",
+    "santaQuotaExhausted": "Лимит сообщений исчерпан — пройди следующую мини-игру, чтобы открыть ещё +2 сообщения!",
+    "writeSantaQuotaDesc": "За каждую пройденную игру даётся +2 сообщения Санте. Осталось: {{remaining}} из {{allowed}}."
   }
 }

@@ -25,6 +25,12 @@ export interface DetectiveVibeStateDto {
   matchCount: number | null;
 }
 
+export interface SantaChatQuotaDto {
+  allowed: number;
+  used: number;
+  remaining: number;
+}
+
 export interface SuspectMarkDto {
   suspectMemberId: string;
   status: SuspectBoardStatus;

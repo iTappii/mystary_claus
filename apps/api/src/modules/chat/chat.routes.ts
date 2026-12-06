@@ -14,6 +14,35 @@ const ChatHistoryQuerySchema = z.object({
 });
 
 const ISO_DATE_PREFIX = /^\d{4}-\d{2}-\d{2}/;
+const MESSAGES_PER_MINIGAME = 2;
+
+async function getSantaChatQuota(
+  assignmentId: string,
+): Promise<{ allowed: number; used: number; remaining: number } | null> {
+  const miniGameModel = (prisma as unknown as {
+    detectiveMiniGameProgress?: {
+      count: (args: { where: { assignmentId: string; completed: boolean } }) => Promise<number>;
+    };
+  }).detectiveMiniGameProgress;
+  if (!miniGameModel?.count) {
+    return null;
+  }
+
+  const [completedGames, used] = await Promise.all([
+    miniGameModel.count({
+      where: { assignmentId, completed: true },
+    }),
+    prisma.anonymousMessage.count({
+      where: { assignmentId, senderRole: 'RECEIVER' },
+    }),
+  ]);
+  const allowed = completedGames * MESSAGES_PER_MINIGAME;
+  return {
+    allowed,
+    used,
+    remaining: Math.max(0, allowed - used),
+  };
+}
 
 export async function registerChatRoutes(app: FastifyInstance): Promise<void> {
   // Unread anonymous chat counts per channel (strictly never leaks giver IDs)
@@ -174,11 +203,14 @@ export async function registerChatRoutes(app: FastifyInstance): Promise<void> {
       }
 
       const myRole = channel === 'recipient' ? 'GIVER' : 'RECEIVER';
+      const santaQuota =
+        channel === 'santa' ? await getSantaChatQuota(assignmentId) : null;
 
       return {
         channel,
         peer,
         hasMore,
+        ...(santaQuota ? { santaQuota } : {}),
         messages: messages.map((m) => ({
           id: m.id,
           isMine: m.senderRole === myRole,
@@ -269,6 +301,19 @@ export async function registerChatRoutes(app: FastifyInstance): Promise<void> {
 
       if (!assignment) {
         throw new AppError(400, 'NOT_DRAWN', 'Чат доступен после проведения жеребьёвки');
+      }
+
+      if (channel === 'santa' && myMember.group.status === 'DRAWN') {
+        const quota = await getSantaChatQuota(assignment.id);
+        if (quota && quota.remaining <= 0) {
+          throw new AppError(
+            403,
+            'SANTA_CHAT_LIMIT',
+            quota.allowed === 0
+              ? 'Выиграй мини-игру, чтобы открыть 2 сообщения своему Тайному Санте!'
+              : 'Лимит сообщений исчерпан — пройди следующую мини-игру, чтобы открыть ещё +2 сообщения!',
+          );
+        }
       }
 
       const senderRole = channel === 'recipient' ? 'GIVER' : 'RECEIVER';

@@ -32,6 +32,7 @@ import {
   VIBE_QUESTIONS,
   type DetectiveVibeStateDto,
   type MiniGameProgressDto,
+  type SantaChatQuotaDto,
   type SuspectMarkDto,
 } from './detective/types';
 
@@ -86,6 +87,7 @@ interface DetectiveStateDto {
   suspects: SuspectDto[];
   miniGames: MiniGameProgressDto[];
   vibe: DetectiveVibeStateDto;
+  santaChatQuota?: SantaChatQuotaDto;
   suspectMarks: SuspectMarkDto[];
   organizerStats?: {
     totalMembers: number;
@@ -1207,6 +1209,8 @@ export function DetectiveRevealTab({
                   matchCount: null,
                 }
               }
+              santaChatQuota={data.santaChatQuota ?? { allowed: 0, used: 0, remaining: 0 }}
+              onSantaMessageSent={loadDetective}
               onCompleteSoloGame={handleCompleteSoloGame}
               onScratchReward={handleScratchReward}
               onSubmitSantaVibe={handleSubmitSantaVibe}

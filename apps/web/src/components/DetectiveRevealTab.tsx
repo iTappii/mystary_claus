@@ -1,4 +1,4 @@
-import { FormEvent, useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
@@ -12,7 +12,6 @@ import {
   Search,
   Send,
   Sparkles,
-  Trash2,
   X,
 } from 'lucide-react';
 import type {
@@ -28,11 +27,12 @@ import { Avatar } from './Avatar';
 import { ConfirmModal } from './ConfirmModal';
 import { RevealTab } from './RevealTab';
 import { DetectiveMiniGamesSection } from './detective/DetectiveMiniGamesSection';
-import { DetectiveSuspectBoard } from './detective/DetectiveSuspectBoard';
-import type {
-  DetectiveVibeStateDto,
-  MiniGameProgressDto,
-  SuspectMarkDto,
+import { DetectiveSuspectModal } from './detective/DetectiveSuspectBoard';
+import {
+  VIBE_QUESTIONS,
+  type DetectiveVibeStateDto,
+  type MiniGameProgressDto,
+  type SuspectMarkDto,
 } from './detective/types';
 
 interface DetectiveRoundDto {
@@ -284,13 +284,8 @@ export function DetectiveRevealTab({
   const [savingClueId, setSavingClueId] = useState<string | null>(null);
   const [savedClueId, setSavedClueId] = useState<string | null>(null);
 
-  // Organizer Game Master Panel state
-  const [newTitle, setNewTitle] = useState('');
-  const [newPrompt, setNewPrompt] = useState('');
-  const [newClueType, setNewClueType] = useState<DetectiveClueType>('SANTA_NOTE');
-  const [creatingRound, setCreatingRound] = useState(false);
+  // Organizer Game Master Panel state (pacing only)
   const [updatingLimit, setUpdatingLimit] = useState(false);
-  const [deletingRoundId, setDeletingRoundId] = useState<string | null>(null);
   const [confirmRevealOpen, setConfirmRevealOpen] = useState(false);
   const [triggeringReveal, setTriggeringReveal] = useState(false);
 
@@ -318,55 +313,6 @@ export function DetectiveRevealTab({
   useEffect(() => {
     void loadDetective();
   }, [loadDetective, status]);
-
-  const handleCreateRound = async (
-    titleVal: string,
-    promptVal: string,
-    typeVal: DetectiveClueType,
-  ) => {
-    if (!titleVal.trim() || !promptVal.trim()) return;
-    setCreatingRound(true);
-    setError(null);
-    try {
-      await apiRequest(`/api/groups/${groupId}/detective/rounds`, {
-        method: 'POST',
-        body: JSON.stringify({
-          title: titleVal.trim(),
-          prompt: promptVal.trim(),
-          clueType: typeVal,
-        }),
-      });
-      setNewTitle('');
-      setNewPrompt('');
-      setNewClueType('SANTA_NOTE');
-      triggerHaptic('success');
-      await loadDetective();
-    } catch (err) {
-      setError(getLocalizedErrorMessage(err, t));
-    } finally {
-      setCreatingRound(false);
-    }
-  };
-
-  const handleSubmitCustomRound = async (e: FormEvent) => {
-    e.preventDefault();
-    await handleCreateRound(newTitle, newPrompt, newClueType);
-  };
-
-  const handleDeleteRound = async (roundId: string) => {
-    setDeletingRoundId(roundId);
-    try {
-      await apiRequest(`/api/groups/${groupId}/detective/rounds/${roundId}`, {
-        method: 'DELETE',
-      });
-      triggerHaptic('light');
-      await loadDetective();
-    } catch (err) {
-      setError(getLocalizedErrorMessage(err, t));
-    } finally {
-      setDeletingRoundId(null);
-    }
-  };
 
   const handleChangeLimit = async (delta: number) => {
     if (!data || updatingLimit) return;
@@ -581,7 +527,6 @@ export function DetectiveRevealTab({
   }
 
   const rounds = data?.rounds ?? [];
-  const boardRounds = rounds.slice(0, 4);
   const extraRounds = rounds.slice(4);
   const triedSuspectIds = new Set((data?.myGuesses ?? []).map((g) => g.guessedMemberId));
   const alibiMemberIds = new Set(
@@ -592,6 +537,12 @@ export function DetectiveRevealTab({
   const suspectMarkById = new Map(
     (data?.suspectMarks ?? []).map((m) => [m.suspectMemberId, m]),
   );
+  const mainSuspect =
+    (data?.suspects ?? []).find((s) => {
+      if (triedSuspectIds.has(s.id) || alibiMemberIds.has(s.id)) return false;
+      return suspectMarkById.get(s.id)?.status === 'SUSPECT';
+    }) ?? null;
+
   const solvedSanta = data?.solvedSanta ?? null;
   const canGuess =
     status === 'DRAWN' &&
@@ -599,46 +550,63 @@ export function DetectiveRevealTab({
     (data?.attemptsRemaining ?? 0) > 0 &&
     Boolean(data?.canGuessNow);
   const countdownText = formatCountdown(data?.nextGuessAt ?? null);
+  const lockMessage = !canGuess
+    ? data?.guessLockReason === 'INITIAL_LOCK'
+      ? `🔒 Первая попытка через ${countdownText}`
+      : data?.guessLockReason === 'COOLDOWN'
+        ? `⏳ Следующая попытка через ${countdownText}`
+        : (data?.attemptsRemaining ?? 0) <= 0 && !data?.hasSolved
+          ? t('detective.outOfAttempts', { defaultValue: 'Попытки закончились — ждём ведущего' })
+          : null
+    : null;
 
-  const presets: Array<{
-    label: string;
-    title: string;
-    prompt: string;
-    clueType: DetectiveClueType;
-  }> = [
-    {
-      label: t('detective.presetInitial', { defaultValue: '🔤 Первая буква имени' }),
-      title: t('detective.presetInitialTitle', { defaultValue: 'Первая буква имени' }),
-      prompt: t('detective.presetInitialPrompt', {
-        defaultValue: 'Авто-улика: с какой буквы начинается имя твоего Санты',
-      }),
-      clueType: 'AUTO_INITIAL',
-    },
-    {
-      label: t('detective.presetLength', { defaultValue: '🔢 Длина имени' }),
-      title: t('detective.presetLengthTitle', { defaultValue: 'Количество букв' }),
-      prompt: t('detective.presetLengthPrompt', {
-        defaultValue: 'Авто-улика: сколько букв в имени твоего Тайного Санты',
-      }),
-      clueType: 'AUTO_NAME_LENGTH',
-    },
-    {
-      label: t('detective.presetHobby', { defaultValue: '☕ Хобби / напиток' }),
-      title: t('detective.presetHobbyTitle', { defaultValue: 'Любимый ритуал' }),
-      prompt: t('detective.presetHobbyPrompt', {
-        defaultValue: 'Напиши загадочную подсказку про свой любимый напиток, фильм или хобби',
-      }),
-      clueType: 'SANTA_NOTE',
-    },
-    {
-      label: t('detective.presetSecret', { defaultValue: '🧩 Тайный факт' }),
-      title: t('detective.presetSecretTitle', { defaultValue: 'Тайный факт о Санте' }),
-      prompt: t('detective.presetSecretPrompt', {
-        defaultValue: 'Оставь факт о себе, по которому внимательный детектив сможет тебя узнать',
-      }),
-      clueType: 'SANTA_NOTE',
-    },
-  ];
+  // Build the 4 white clue sheets on the corkboard from unlocked mini-game clues + any existing rounds
+  const miniGameClueCards: Array<{ title: string; content: string }> = [];
+  const memGame = (data?.miniGames ?? []).find((g) => g.gameType === 'MEMORY');
+  if (memGame?.completed && memGame.scratched && memGame.rewardText) {
+    miniGameClueCards.push({
+      title: t('detective.memoryTitle', { defaultValue: 'Мемори' }),
+      content: memGame.rewardText,
+    });
+  }
+  const safeGame = (data?.miniGames ?? []).find((g) => g.gameType === 'SAFE_LOCK');
+  if (safeGame?.completed && safeGame.scratched && safeGame.rewardText) {
+    miniGameClueCards.push({
+      title: t('detective.safeTitle', { defaultValue: 'Сейф' }),
+      content: safeGame.rewardText,
+    });
+  }
+  if (data?.vibe?.revealedSantaVibe) {
+    const vibeSummary = VIBE_QUESTIONS.map((q) => {
+      const ans = data.vibe.revealedSantaVibe![q.key];
+      const emoji = ans === 'A' ? q.emojiA : q.emojiB;
+      const label =
+        ans === 'A'
+          ? t(q.labelKeyA, { defaultValue: q.defaultA })
+          : t(q.labelKeyB, { defaultValue: q.defaultB });
+      return `${emoji} ${label}`;
+    }).join(' · ');
+    miniGameClueCards.push({
+      title: t('detective.vibeTitle', { defaultValue: 'Вайб Санты' }),
+      content: vibeSummary,
+    });
+  }
+
+  const boardCards: Array<{ title: string; content: string; prompt?: string } | null> = [
+    0, 1, 2, 3,
+  ].map((idx) => {
+    const fromGame = miniGameClueCards[idx];
+    if (fromGame) return fromGame;
+    const round = rounds[idx];
+    if (round?.receivedClue) {
+      return {
+        title: round.title,
+        content: round.receivedClue.content,
+        prompt: round.prompt,
+      };
+    }
+    return null;
+  });
 
   const santaNoteRounds = rounds.filter((r) => r.clueType === 'SANTA_NOTE');
 
@@ -659,8 +627,8 @@ export function DetectiveRevealTab({
     };
   })();
 
-  const zoomedRound =
-    zoomTarget?.kind === 'branch' ? boardRounds[zoomTarget.idx] ?? null : null;
+  const zoomedCard =
+    zoomTarget?.kind === 'branch' ? boardCards[zoomTarget.idx] ?? null : null;
 
   return (
     <div className="space-y-4">
@@ -824,7 +792,7 @@ export function DetectiveRevealTab({
                 />
 
                 {BRANCH_SLOTS.map((slot, idx) => {
-                  const hasClue = Boolean(boardRounds[idx]?.receivedClue);
+                  const hasClue = Boolean(boardCards[idx]);
                   return (
                     <line
                       key={slot.id}
@@ -843,9 +811,8 @@ export function DetectiveRevealTab({
 
               {/* 4 Main Investigation Branch Clue Sheets (Static wrapper prevents any hover drift!) */}
               {BRANCH_SLOTS.map((slot, idx) => {
-                const round = boardRounds[idx];
-                const clue = round?.receivedClue;
-                const isUnlocked = Boolean(clue);
+                const card = boardCards[idx];
+                const isUnlocked = Boolean(card);
 
                 return (
                   <div
@@ -872,26 +839,14 @@ export function DetectiveRevealTab({
                         className="-mt-3 h-3 w-3 rounded-full border border-red-900 bg-gradient-to-br from-red-400 via-red-600 to-red-800 shadow-[0_2px_4px_rgba(0,0,0,0.6)]"
                       />
 
-                      {isUnlocked && round ? (
+                      {isUnlocked && card ? (
                         <div className="flex flex-1 flex-col items-center justify-center overflow-hidden">
                           <span className="line-clamp-1 text-[8px] font-extrabold uppercase tracking-wider text-red-700">
-                            #{round.orderIndex} {round.title}
+                            {card.title}
                           </span>
-                          <p className="mt-1 line-clamp-3 text-[9.5px] font-bold leading-tight text-slate-900">
-                            {clue!.content}
+                          <p className="mt-1 line-clamp-3 text-[9px] font-bold leading-tight text-slate-900">
+                            {card.content}
                           </p>
-                        </div>
-                      ) : round ? (
-                        <div className="flex flex-1 flex-col items-center justify-center">
-                          <span className="line-clamp-1 text-[8px] font-extrabold uppercase text-amber-800">
-                            #{round.orderIndex} {round.title}
-                          </span>
-                          <span className="mt-0.5 font-serif text-2xl font-black text-red-800/80">
-                            ?
-                          </span>
-                          <span className="text-[7.5px] font-semibold text-slate-600">
-                            {t('detective.waitingClueShort', { defaultValue: 'Ждём улику' })}
-                          </span>
                         </div>
                       ) : (
                         <div className="flex flex-1 flex-col items-center justify-center">
@@ -906,7 +861,7 @@ export function DetectiveRevealTab({
                 );
               })}
 
-              {/* Center Focal Dossier Polaroid (Static wrapper prevents any hover drift!) */}
+              {/* Center Focal Dossier Polaroid (Click to open Suspect Board & pick Main Suspect!) */}
               <div
                 style={{ left: '50%', top: '50%', transform: 'translate(-50%, -50%)' }}
                 className="absolute z-30"
@@ -916,12 +871,18 @@ export function DetectiveRevealTab({
                   onClick={(e) => {
                     e.stopPropagation();
                     triggerHaptic('selection');
-                    setZoomTarget({ kind: 'center' });
+                    if (status === 'OPEN') {
+                      setZoomTarget({ kind: 'center' });
+                    } else {
+                      setGuessModalOpen(true);
+                    }
                   }}
                   className={`detective-polaroid flex h-[118px] w-[104px] cursor-pointer flex-col items-center justify-between rounded-[6px] border-2 p-2 text-center transition-transform duration-200 hover:scale-105 active:scale-95 ${
                     solvedSanta
                       ? 'border-festive-gold shadow-[0_0_24px_rgba(245,196,81,0.55)]'
-                      : 'border-slate-200/85'
+                      : mainSuspect
+                        ? 'border-amber-400/90 shadow-[0_0_18px_rgba(245,196,81,0.38)]'
+                        : 'border-slate-200/85'
                   }`}
                 >
                   <span
@@ -939,6 +900,21 @@ export function DetectiveRevealTab({
                       />
                       <span className="max-w-[90px] truncate text-[10px] font-extrabold text-festive-gold">
                         {solvedSanta.displayName}
+                      </span>
+                    </div>
+                  ) : mainSuspect ? (
+                    <div className="flex flex-1 flex-col items-center justify-center gap-0.5">
+                      <Avatar
+                        avatarUrl={mainSuspect.avatarUrl}
+                        name={mainSuspect.displayName}
+                        size="md"
+                        className="!h-10 !w-10 ring-2 ring-amber-400/80"
+                      />
+                      <span className="max-w-[90px] truncate text-[10px] font-extrabold text-white">
+                        {mainSuspect.displayName}
+                      </span>
+                      <span className="rounded bg-festive-gold/25 px-1.5 py-0.5 text-[7.5px] font-extrabold uppercase tracking-wide text-festive-gold">
+                        🎯 {t('detective.stampSuspect', { defaultValue: 'ПОДОЗРЕВАЕМЫЙ' })}
                       </span>
                     </div>
                   ) : (
@@ -991,28 +967,24 @@ export function DetectiveRevealTab({
                         })}
                       </p>
                       <h4 className="mt-1 text-sm font-extrabold text-slate-900">
-                        {zoomedRound
-                          ? zoomedRound.title
+                        {zoomedCard
+                          ? zoomedCard.title
                           : t('detective.lockedCenter', { defaultValue: 'Досье закрыто' })}
                       </h4>
 
                       <div className="mt-2.5 rounded-lg border border-amber-900/20 bg-amber-50/90 p-2.5">
-                        {zoomedRound?.receivedClue ? (
+                        {zoomedCard ? (
                           <p className="text-xs font-bold leading-relaxed text-slate-900">
-                            «{zoomedRound.receivedClue.content}»
-                          </p>
-                        ) : zoomedRound ? (
-                          <p className="text-[11px] leading-relaxed text-slate-700">
-                            {zoomedRound.prompt}
-                            <span className="mt-1 block italic text-slate-500">
-                              {t('detective.waitingClueShort', { defaultValue: 'Ждём улику' })}
-                            </span>
+                            «{zoomedCard.content}»
                           </p>
                         ) : (
                           <p className="text-[11px] leading-relaxed text-slate-600">
                             {status === 'OPEN'
                               ? t('detective.preDrawDesc')
-                              : t('detective.clueNotYetSent')}
+                              : t('detective.playMiniGamesHint', {
+                                  defaultValue:
+                                    'Проходи мини-игры ниже и стирай иней — добытые зацепки появятся прямо здесь!',
+                                })}
                           </p>
                         )}
                       </div>
@@ -1220,9 +1192,10 @@ export function DetectiveRevealTab({
             )}
           </div>
 
-          {/* === DETECTIVE MINI-GAMES (Soft Non-Spoiling Clues + Scratch-off Frost) === */}
+          {/* === DETECTIVE MINI-GAMES (Soft Non-Spoiling Clues + Write to Santa) === */}
           {data && (
             <DetectiveMiniGamesSection
+              groupId={groupId}
               miniGames={data.miniGames ?? []}
               vibe={
                 data.vibe ?? {
@@ -1238,18 +1211,6 @@ export function DetectiveRevealTab({
               onScratchReward={handleScratchReward}
               onSubmitSantaVibe={handleSubmitSantaVibe}
               onSubmitVibeGuess={handleSubmitVibeGuess}
-            />
-          )}
-
-          {/* === PERSONAL DETECTIVE SUSPECT BOARD (Cross-out, Suspect & Notes) === */}
-          {data && (
-            <DetectiveSuspectBoard
-              suspects={data.suspects}
-              marks={data.suspectMarks ?? []}
-              failedGuessIds={triedSuspectIds}
-              alibiMemberIds={alibiMemberIds}
-              disabled={Boolean(data.hasSolved)}
-              onUpdateMark={handleUpdateSuspectMark}
             />
           )}
 
@@ -1350,9 +1311,9 @@ export function DetectiveRevealTab({
           </div>
 
           <p className="text-[11px] leading-relaxed text-slate-300">
-            {t('detective.hostPanelDesc', {
+            {t('detective.hostPacingDesc', {
               defaultValue:
-                'Задавай темп расследования: открывай новые ветви улик и управляй количеством попыток на угадывание.',
+                'Следи за темпом игры: управляй паузами, лимитом попыток и открой финальное раскрытие, когда группа будет готова.',
             })}
           </p>
 
@@ -1421,113 +1382,6 @@ export function DetectiveRevealTab({
               </label>
             </div>
           </div>
-
-          {/* 1-Tap Quick Clue Presets */}
-          {rounds.length < 6 && (
-            <div className="space-y-2">
-              <p className="text-[11px] font-bold text-slate-300">
-                {t('detective.quickCluesLabel', { defaultValue: 'Быстро открыть улику:' })}
-              </p>
-              <div className="flex flex-wrap gap-1.5">
-                {presets.map((p, idx) => (
-                  <button
-                    key={idx}
-                    type="button"
-                    disabled={creatingRound}
-                    onClick={() => void handleCreateRound(p.title, p.prompt, p.clueType)}
-                    className="rounded-xl border border-festive-gold/30 bg-festive-gold/10 px-2.5 py-1.5 text-[11px] font-semibold text-amber-100 transition hover:bg-festive-gold/20 disabled:opacity-45"
-                  >
-                    {p.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* Custom Clue Wave Form */}
-          {rounds.length < 6 && (
-            <form onSubmit={handleSubmitCustomRound} className="space-y-2 pt-1">
-              <div className="grid grid-cols-3 gap-2">
-                <input
-                  type="text"
-                  required
-                  minLength={2}
-                  maxLength={100}
-                  value={newTitle}
-                  onChange={(e) => setNewTitle(e.target.value)}
-                  placeholder={t('detective.customTitlePlaceholder', { defaultValue: 'Название улики' })}
-                  className="col-span-2 rounded-xl border border-white/15 bg-winter-950/80 px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:border-festive-gold focus:outline-none"
-                />
-                <select
-                  value={newClueType}
-                  onChange={(e) => setNewClueType(e.target.value as DetectiveClueType)}
-                  className="rounded-xl border border-white/15 bg-winter-950/80 px-2 py-2 text-[11px] text-white focus:border-festive-gold focus:outline-none"
-                >
-                  <option value="SANTA_NOTE">
-                    {t('detective.typeSantaNote', { defaultValue: 'От Санты' })}
-                  </option>
-                  <option value="AUTO_INITIAL">
-                    {t('detective.typeInitial', { defaultValue: '1-я буква' })}
-                  </option>
-                  <option value="AUTO_NAME_LENGTH">
-                    {t('detective.typeLength', { defaultValue: 'Длина имени' })}
-                  </option>
-                  <option value="AUTO_JOIN_ORDER">
-                    {t('detective.typeJoinOrder', { defaultValue: 'Порядок входа' })}
-                  </option>
-                </select>
-              </div>
-              <input
-                type="text"
-                required
-                minLength={2}
-                maxLength={300}
-                value={newPrompt}
-                onChange={(e) => setNewPrompt(e.target.value)}
-                placeholder={t('detective.customPromptPlaceholder', {
-                  defaultValue: 'Задание или описание для участников...',
-                })}
-                className="w-full rounded-xl border border-white/15 bg-winter-950/80 px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:border-festive-gold focus:outline-none"
-              />
-              <button
-                type="submit"
-                disabled={creatingRound || !newTitle.trim() || !newPrompt.trim()}
-                className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-festive-gold py-2 text-xs font-extrabold text-winter-950 transition hover:brightness-105 disabled:opacity-45"
-              >
-                {creatingRound ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <Plus className="h-3.5 w-3.5" />
-                )}
-                <span>{t('detective.addWaveBtn', { defaultValue: 'Опубликовать улику на стол' })}</span>
-              </button>
-            </form>
-          )}
-
-          {/* Published Rounds Management */}
-          {rounds.length > 0 && (
-            <div className="space-y-1.5">
-              {rounds.map((r) => (
-                <div
-                  key={r.id}
-                  className="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-winter-950/60 px-3 py-2 text-xs"
-                >
-                  <span className="truncate font-semibold text-slate-200">
-                    #{r.orderIndex} {r.title}
-                  </span>
-                  <button
-                    type="button"
-                    disabled={deletingRoundId === r.id}
-                    onClick={() => void handleDeleteRound(r.id)}
-                    aria-label={t('wishlist.deleteItemConfirm')}
-                    className="rounded-lg p-1 text-slate-400 hover:bg-festive-red/20 hover:text-rose-300"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
 
           {/* Final Reveal Button (when DRAWN) */}
           {status === 'DRAWN' && (
@@ -1609,112 +1463,26 @@ export function DetectiveRevealTab({
         )}
       </AnimatePresence>
 
-      {/* === SUSPECT PICKER MODAL (GUESS WHO YOUR SANTA IS) === */}
-      <AnimatePresence>
-        {guessModalOpen && data && (
-          <div
-            className="fixed inset-0 z-50 flex items-end justify-center bg-black/75 p-3 backdrop-blur-sm sm:items-center"
-            onClick={() => {
-              if (!guessingId) setGuessModalOpen(false);
-            }}
-          >
-            <motion.div
-              initial={{ opacity: 0, y: 36 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: 36 }}
-              onClick={(e) => e.stopPropagation()}
-              className="glass-card w-full max-w-md rounded-3xl p-5 space-y-4 max-h-[82dvh] overflow-y-auto"
-            >
-              <div className="flex items-center justify-between">
-                <div>
-                  <h3 className="text-base font-extrabold text-white">
-                    {t('detective.pickSuspectTitle', { defaultValue: 'Кто твой Тайный Санта?' })}
-                  </h3>
-                  <p className="text-[11px] text-slate-400">
-                    {t('detective.attemptsCounter', {
-                      remaining: data.attemptsRemaining,
-                      total: data.guessAttemptsLimit,
-                      defaultValue: `Осталось попыток: ${data.attemptsRemaining} / ${data.guessAttemptsLimit}`,
-                    })}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  disabled={Boolean(guessingId)}
-                  onClick={() => setGuessModalOpen(false)}
-                  className="rounded-xl p-1.5 text-slate-400 hover:bg-white/10 hover:text-white"
-                >
-                  <X className="h-5 w-5" />
-                </button>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2.5">
-                {data.suspects.map((s) => {
-                  const alreadyTried = triedSuspectIds.has(s.id);
-                  const hasAlibi = alibiMemberIds.has(s.id);
-                  const personalMark = suspectMarkById.get(s.id);
-                  const isRuledOutByMe = personalMark?.status === 'RULED_OUT';
-                  const isSuspectedByMe = personalMark?.status === 'SUSPECT';
-                  const isSubmitting = guessingId === s.id;
-                  return (
-                    <button
-                      key={s.id}
-                      type="button"
-                      disabled={
-                        alreadyTried ||
-                        hasAlibi ||
-                        Boolean(guessingId) ||
-                        data.attemptsRemaining <= 0
-                      }
-                      onClick={() => void handleGuessSuspect(s)}
-                      className={`relative flex flex-col items-center gap-2 rounded-2xl border p-3.5 text-center transition ${
-                        alreadyTried || hasAlibi
-                          ? 'border-rose-500/25 bg-rose-950/30 opacity-50'
-                          : isSuspectedByMe
-                            ? 'border-festive-gold/75 bg-festive-gold/10 hover:border-festive-gold active:scale-[0.97]'
-                            : isRuledOutByMe
-                              ? 'border-white/10 bg-winter-950/50 opacity-60 hover:opacity-90 active:scale-[0.97]'
-                              : 'border-white/15 bg-winter-900/75 hover:border-festive-gold/60 active:scale-[0.97]'
-                      }`}
-                    >
-                      <Avatar avatarUrl={s.avatarUrl} name={s.displayName} size="md" />
-                      <span
-                        className={`max-w-full truncate text-xs font-bold ${
-                          alreadyTried || hasAlibi || isRuledOutByMe
-                            ? 'text-slate-400 line-through'
-                            : 'text-white'
-                        }`}
-                      >
-                        {s.displayName}
-                      </span>
-                      {hasAlibi ? (
-                        <span className="rounded-md border border-sky-400/50 bg-sky-500/20 px-1.5 py-0.5 text-[9px] font-extrabold uppercase text-sky-200">
-                          {t('detective.stampAlibi', { defaultValue: 'АЛИБИ' })}
-                        </span>
-                      ) : alreadyTried ? (
-                        <span className="rounded-md border border-festive-red/60 bg-festive-red/20 px-1.5 py-0.5 text-[9px] font-extrabold uppercase text-rose-200">
-                          {t('detective.ruledOut', { defaultValue: 'НЕ ОН' })}
-                        </span>
-                      ) : isSuspectedByMe ? (
-                        <span className="rounded-md border border-festive-gold/60 bg-festive-gold/20 px-1.5 py-0.5 text-[9px] font-extrabold uppercase text-festive-gold">
-                          🎯 {t('detective.stampSuspect', { defaultValue: 'ПОДОЗРЕВАЮ' })}
-                        </span>
-                      ) : isRuledOutByMe ? (
-                        <span className="rounded-md border border-white/15 bg-white/10 px-1.5 py-0.5 text-[9px] font-bold uppercase text-slate-300">
-                          {t('detective.stampRuledOut', { defaultValue: 'ВЫЧЕРКНУТ' })}
-                        </span>
-                      ) : null}
-                      {isSubmitting && (
-                        <Loader2 className="h-4 w-4 animate-spin text-festive-gold" />
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
+      {/* === CENTER BLACK POLAROID DOSSIER: PICK MAIN SUSPECT (ОН / НЕ ОН) + ACCUSE === */}
+      {data && (
+        <DetectiveSuspectModal
+          open={guessModalOpen}
+          onClose={() => setGuessModalOpen(false)}
+          suspects={data.suspects}
+          marks={data.suspectMarks ?? []}
+          failedGuessIds={triedSuspectIds}
+          alibiMemberIds={alibiMemberIds}
+          hasSolved={Boolean(data.hasSolved)}
+          solvedSanta={solvedSanta}
+          canGuess={canGuess}
+          attemptsRemaining={data.attemptsRemaining}
+          attemptsLimit={data.guessAttemptsLimit}
+          lockMessage={lockMessage}
+          guessingId={guessingId}
+          onUpdateMark={handleUpdateSuspectMark}
+          onGuessSuspect={handleGuessSuspect}
+        />
+      )}
 
       {/* Final Reveal Confirmation Modal */}
       <ConfirmModal

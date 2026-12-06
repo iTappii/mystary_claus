@@ -551,6 +551,18 @@
     "unmarkShort": "Unflag",
     "suspectShort": "Suspect",
     "restoreShort": "Restore",
-    "crossOutShort": "Rule out"
+    "crossOutShort": "Rule out",
+    "boardCenterHint": "Tap Suspect — your pick will appear on the center black polaroid as your main suspect.",
+    "mainSuspectLabel": "Main suspect",
+    "accuseMainSuspect": "Check: {{name}} ({{remaining}}/{{total}})",
+    "playMiniGamesHint": "Play the mini-games below and scratch off the frost — earned clues will appear right here!",
+    "hostPacingDesc": "Control the game pace: adjust cooldowns, attempt limits, and trigger the final reveal when the group is ready.",
+    "miniGamesUnlockChatDesc": "Win a game to unlock a subtle clue and earn the right to message your Secret Santa!",
+    "writeSantaUnlockedTitle": "Message your Secret Santa!",
+    "writeSantaLockedTitle": "🔒 Message your Secret Santa",
+    "writeSantaUnlockedDesc": "Ask a clever question or request a hint — it goes straight to your anonymous chat with Santa.",
+    "writeSantaLockedDesc": "Win at least one mini-game above to unlock messaging your Secret Santa.",
+    "writeSantaPlaceholder": "E.g. do we see each other often during the week?",
+    "writeSantaSent": "Sent to your Secret Santa in chat!"
   }
 }

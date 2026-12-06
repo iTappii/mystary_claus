@@ -33,17 +33,17 @@ interface DrawCeremonyModalProps {
 
 type CeremonyPhase = 'rustle' | 'pull' | 'unroll';
 
-/** Santa's red velvet sleeve, white fur cuff, and gloved hand reaching into the drawstring sack */
+/** Santa's red velvet sleeve, white fur cuff, and gloved hand reaching deep into the drawstring sack */
 function SantaHandSvg({ className }: { className?: string }) {
   return (
-    <svg viewBox="0 0 110 110" fill="none" aria-hidden="true" className={className}>
+    <svg viewBox="0 0 110 130" fill="none" aria-hidden="true" className={className}>
       <defs>
-        <linearGradient id="ceremony-sleeve" x1="20" y1="0" x2="88" y2="56" gradientUnits="userSpaceOnUse">
+        <linearGradient id="ceremony-sleeve" x1="20" y1="0" x2="88" y2="62" gradientUnits="userSpaceOnUse">
           <stop offset="0%" stopColor="#ef4444" />
           <stop offset="65%" stopColor="#b91c1c" />
           <stop offset="100%" stopColor="#7f1d1d" />
         </linearGradient>
-        <linearGradient id="ceremony-cuff" x1="18" y1="36" x2="92" y2="58" gradientUnits="userSpaceOnUse">
+        <linearGradient id="ceremony-cuff" x1="18" y1="50" x2="92" y2="72" gradientUnits="userSpaceOnUse">
           <stop offset="0%" stopColor="#ffffff" />
           <stop offset="70%" stopColor="#e2e8f0" />
           <stop offset="100%" stopColor="#cbd5e1" />
@@ -55,28 +55,59 @@ function SantaHandSvg({ className }: { className?: string }) {
         </radialGradient>
       </defs>
       {/* Red velvet sleeve coming from top */}
-      <path d="M30 0H80L76 44H34L30 0Z" fill="url(#ceremony-sleeve)" />
+      <path d="M29 0H81L76 58H34L29 0Z" fill="url(#ceremony-sleeve)" />
+      {/* Subtle sleeve highlight */}
+      <path d="M40 6L42 52" stroke="rgba(255,228,230,0.22)" strokeWidth="4" strokeLinecap="round" />
       {/* Fluffy white fur cuff */}
-      <rect x="24" y="36" width="62" height="18" rx="9" fill="url(#ceremony-cuff)" stroke="#cbd5e1" strokeWidth="1" />
+      <rect x="23" y="50" width="64" height="19" rx="9.5" fill="url(#ceremony-cuff)" stroke="#cbd5e1" strokeWidth="1" />
       {/* White gloved hand gripping the scroll */}
       <path
-        d="M34 54C32 68 35 84 44 92C51 98 63 97 70 90C77 83 78 67 76 54H34Z"
+        d="M34 69C32 83 35 100 44 108C51 114 63 113 70 106C77 99 78 82 76 69H34Z"
         fill="url(#ceremony-glove)"
         stroke="#cbd5e1"
         strokeWidth="1"
       />
       {/* Thumb & fingers wrap */}
-      <ellipse cx="36" cy="70" rx="8" ry="12" transform="rotate(-18 36 70)" fill="#f8fafc" stroke="#cbd5e1" strokeWidth="1" />
-      <path d="M46 74V88M56 75V90M66 73V86" stroke="#cbd5e1" strokeWidth="1.4" strokeLinecap="round" />
+      <ellipse cx="36" cy="85" rx="8" ry="12" transform="rotate(-18 36 85)" fill="#f8fafc" stroke="#cbd5e1" strokeWidth="1" />
+      <path d="M46 89V104M56 90V106M66 88V102" stroke="#cbd5e1" strokeWidth="1.4" strokeLinecap="round" />
     </svg>
   );
 }
 
-/** Cozy small crimson velvet drawstring sack */
-function MiniSantaSackSvg({ className }: { className?: string }) {
+/** Back layer (z-10) of the crimson velvet drawstring sack: cast shadow, back collar & dark hollow interior */
+function MiniSantaSackBackSvg({ className }: { className?: string }) {
   return (
     <svg viewBox="0 0 180 170" fill="none" aria-hidden="true" className={className}>
       <defs>
+        <linearGradient id="mini-sack-collar-back" x1="50" y1="16" x2="130" y2="54" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#991b1b" />
+          <stop offset="55%" stopColor="#7f1d1d" />
+          <stop offset="100%" stopColor="#450a0a" />
+        </linearGradient>
+      </defs>
+      {/* Ground cast shadow */}
+      <ellipse cx="90" cy="156" rx="58" ry="9" fill="rgba(0,0,0,0.52)" />
+      {/* Back ruffled velvet collar */}
+      <path d="M48 26C60 14 120 14 132 26L120 54H60L48 26Z" fill="url(#mini-sack-collar-back)" />
+      {/* Subtle rim highlight on back edge */}
+      <path d="M52 26C64 17 116 17 128 26" stroke="rgba(254,202,202,0.22)" strokeWidth="2" strokeLinecap="round" />
+      {/* Dark hollow interior opening */}
+      <ellipse cx="90" cy="30" rx="39" ry="12" fill="#2b040b" />
+      <ellipse cx="90" cy="33" rx="33" ry="9" fill="#160205" />
+    </svg>
+  );
+}
+
+/** Front layer (z-30) of the crimson velvet drawstring sack: front collar lip, velvet belly, snowflake & golden cord */
+function MiniSantaSackFrontSvg({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 180 170" fill="none" aria-hidden="true" className={className}>
+      <defs>
+        <linearGradient id="mini-sack-collar-front" x1="52" y1="30" x2="128" y2="54" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#dc2626" />
+          <stop offset="55%" stopColor="#991b1b" />
+          <stop offset="100%" stopColor="#6b0f1a" />
+        </linearGradient>
         <radialGradient id="mini-sack-body" cx="38%" cy="30%" r="72%">
           <stop offset="0%" stopColor="#ef4444" />
           <stop offset="50%" stopColor="#b91c1c" />
@@ -88,13 +119,13 @@ function MiniSantaSackSvg({ className }: { className?: string }) {
           <stop offset="100%" stopColor="#b45309" />
         </linearGradient>
       </defs>
-      <ellipse cx="90" cy="156" rx="58" ry="9" fill="rgba(0,0,0,0.5)" />
-      {/* Open top rim of sack */}
-      <path d="M52 24C64 16 116 16 128 24L118 52H62L52 24Z" fill="#7f1d1d" />
-      <ellipse cx="90" cy="24" rx="38" ry="9" fill="#3b0710" />
-      {/* Plump velvet sack body */}
+      {/* Front velvet lip curving below the dark mouth opening to occlude the hand inside */}
+      <path d="M51 30C64 41 116 41 129 30L120 52H60L51 30Z" fill="url(#mini-sack-collar-front)" />
+      {/* Subtle front rim catch-light */}
+      <path d="M54 32C67 41 113 41 126 32" stroke="rgba(255,228,230,0.28)" strokeWidth="1.6" strokeLinecap="round" />
+      {/* Plump crimson velvet sack belly */}
       <path
-        d="M62 49C36 62 24 94 34 124C43 147 67 154 90 154C113 154 137 147 146 124C156 94 144 62 118 49H62Z"
+        d="M60 49C34 62 22 94 33 124C42 147 67 154 90 154C113 154 138 147 147 124C158 94 146 62 120 49H60Z"
         fill="url(#mini-sack-body)"
       />
       {/* Velvet sheen */}
@@ -177,12 +208,12 @@ export function DrawCeremonyModal({
     const t1 = window.setTimeout(() => {
       setPhase('pull');
       triggerHaptic('light');
-    }, 1350);
+    }, 1600);
 
     const t2 = window.setTimeout(() => {
       setPhase('unroll');
       triggerHaptic('success');
-    }, 2550);
+    }, 2900);
 
     return () => {
       window.clearTimeout(t1);
@@ -194,6 +225,31 @@ export function DrawCeremonyModal({
 
   const wishlist = receiver.wishlist;
   const items = wishlist?.items ?? [];
+
+  // Shared motion targets so Back (z-10) and Front (z-30) sack layers stay in pixel-perfect lockstep
+  const sackInitial = { scale: 0.94, scaleX: 1, scaleY: 1, y: 0, rotate: 0, opacity: 1 };
+  const sackAnimate =
+    phase === 'rustle'
+      ? {
+          scale: 1,
+          scaleX: [1, 1, 1.06, 0.96, 1.05, 0.98, 1.01],
+          scaleY: [1, 1, 0.94, 1.03, 0.95, 1.02, 0.99],
+          y: [0, 0, 5, 1, 5, 2, 0],
+          rotate: [0, 0, -4, 4.5, -3.5, 3, -1],
+          opacity: 1,
+        }
+      : {
+          scale: [1, 1.02, 0.92, 0.78],
+          scaleX: [1, 0.96, 1, 1],
+          scaleY: [1, 1.05, 0.98, 1],
+          y: [0, -3, 28, 110],
+          rotate: [0, -1.5, 0, 0],
+          opacity: [1, 1, 0.6, 0],
+        };
+  const sackTransition =
+    phase === 'rustle'
+      ? { duration: 1.55, times: [0, 0.28, 0.44, 0.6, 0.76, 0.9, 1], ease: 'easeInOut' as const }
+      : { duration: 1.25, times: [0, 0.35, 0.55, 1], ease: [0.22, 1, 0.36, 1] as const };
 
   return (
     <AnimatePresence>
@@ -229,75 +285,107 @@ export function DrawCeremonyModal({
               ✨ {groupTitle}
             </p>
 
-            <div className="relative flex h-64 w-64 items-center justify-center">
-              {/* Sparkle burst during pull */}
+            <div className="relative flex h-72 w-72 items-center justify-center">
+              {/* Golden sparkle burst from the sack opening as Santa pulls the scroll clear */}
               {phase === 'pull' &&
                 SPARKLES.map((sp) => (
                   <motion.span
                     key={sp.id}
                     initial={{ opacity: 0, x: 0, y: 0, scale: 0.4 }}
-                    animate={{ opacity: [0, 1, 0], x: sp.x, y: sp.y, scale: [0.4, 1.2, 0.6] }}
-                    transition={{ duration: 0.95, delay: sp.delay, ease: 'easeOut' }}
-                    className="pointer-events-none absolute text-festive-gold"
+                    animate={{ opacity: [0, 1, 0], x: sp.x, y: sp.y, scale: [0.4, 1.25, 0.6] }}
+                    transition={{ duration: 0.9, delay: 0.18 + sp.delay, ease: 'easeOut' }}
+                    className="pointer-events-none absolute top-[44%] z-[35] text-festive-gold"
                     style={{ fontSize: sp.size }}
                   >
                     ✦
                   </motion.span>
                 ))}
 
-              {/* Santa's gloved hand reaching into sack & pulling scroll up */}
+              {/* 1. BACK LAYER (z-10): Cast shadow, back ruffled collar & dark hollow interior cavity */}
               <motion.div
-                initial={{ y: -56, rotate: -6, opacity: 0 }}
-                animate={
-                  phase === 'rustle'
-                    ? { y: [-24, -10, -20, -8], rotate: [-5, 6, -4, 4], opacity: 1 }
-                    : { y: -88, rotate: 0, opacity: 0 }
-                }
-                transition={
-                  phase === 'rustle'
-                    ? { duration: 1.25, ease: 'easeInOut' }
-                    : { duration: 0.75, ease: [0.22, 1, 0.36, 1] }
-                }
-                className="pointer-events-none absolute -top-2 z-20"
+                initial={sackInitial}
+                animate={sackAnimate}
+                transition={sackTransition}
+                className="pointer-events-none absolute bottom-2 z-10"
               >
-                <SantaHandSvg className="h-28 w-28 drop-shadow-[0_10px_14px_rgba(0,0,0,0.6)]" />
+                <MiniSantaSackBackSvg className="h-48 w-48 drop-shadow-[0_18px_28px_rgba(0,0,0,0.7)]" />
               </motion.div>
 
-              {/* Folded parchment scroll emerging from sack & zooming toward the viewer (1st person!) */}
+              {/* 2. MIDDLE LAYER (z-20 -> z-40 on final zoom): Santa's gloved hand + attached rolled scroll */}
               <motion.div
-                initial={{ y: 24, scale: 0.35, opacity: 0, rotate: -10 }}
-                animate={
-                  phase === 'rustle'
-                    ? { y: 24, scale: 0.35, opacity: 0, rotate: -10 }
-                    : { y: -26, scale: [0.55, 1.15, 1.38], opacity: 1, rotate: [-6, 3, 0] }
-                }
-                transition={{ duration: 1.05, ease: [0.22, 1, 0.36, 1] }}
-                className="pointer-events-none absolute z-30"
-              >
-                <RolledScrollSvg className="h-20 w-36 drop-shadow-[0_14px_24px_rgba(245,196,81,0.45)]" />
-              </motion.div>
-
-              {/* Small Velvet Santa Sack rustling & receding as scroll comes toward you */}
-              <motion.div
-                initial={{ scale: 0.92, y: 20 }}
+                initial={{ y: -95, x: 0, rotate: -6, opacity: 0, zIndex: 20 }}
                 animate={
                   phase === 'rustle'
                     ? {
-                        scale: [0.96, 1.03, 0.98, 1.02],
-                        rotate: [-3, 3.5, -2.5, 2.5, 0],
-                        y: 26,
-                        opacity: 1,
+                        y: [-95, 42, 48, 40, 46, 42, 44],
+                        x: [0, 0, -5, 6, -4, 3, 0],
+                        rotate: [-6, 0, -5, 5, -3, 2, 0],
+                        opacity: [0, 1, 1, 1, 1, 1, 1],
+                        zIndex: 20,
                       }
-                    : { scale: 0.76, y: 95, opacity: 0.15 }
+                    : {
+                        y: [44, -56, -58, -62],
+                        x: 0,
+                        rotate: [0, -2, -1, 0],
+                        opacity: 1,
+                        zIndex: [20, 20, 40, 40],
+                      }
                 }
                 transition={
                   phase === 'rustle'
-                    ? { duration: 1.25, ease: 'easeInOut' }
-                    : { duration: 0.85, ease: [0.22, 1, 0.36, 1] }
+                    ? { duration: 1.55, times: [0, 0.32, 0.48, 0.64, 0.8, 0.92, 1], ease: 'easeInOut' }
+                    : { duration: 1.25, times: [0, 0.46, 0.5, 1], ease: [0.22, 1, 0.36, 1] }
                 }
-                className="relative z-10"
+                className="pointer-events-none absolute top-6 flex flex-col items-center"
               >
-                <MiniSantaSackSvg className="h-44 w-44 drop-shadow-[0_18px_28px_rgba(0,0,0,0.75)]" />
+                {/* Santa's red sleeve, fur cuff & gloved hand — releases and glides upward once scroll clears mouth */}
+                <motion.div
+                  animate={
+                    phase === 'pull'
+                      ? { y: [0, 0, -78], opacity: [1, 1, 0], rotate: [0, 0, -6] }
+                      : { y: 0, opacity: 1, rotate: 0 }
+                  }
+                  transition={
+                    phase === 'pull'
+                      ? { duration: 1.25, times: [0, 0.48, 1], ease: [0.22, 1, 0.36, 1] }
+                      : { duration: 0.2 }
+                  }
+                >
+                  <SantaHandSvg className="h-32 w-28 drop-shadow-[0_10px_14px_rgba(0,0,0,0.55)]" />
+                </motion.div>
+
+                {/* Rolled parchment scroll — tucked hidden inside sack during rustle, carried out by glove, then zooms toward viewer */}
+                <motion.div
+                  initial={{ opacity: 0, scale: 0.72, y: -38, rotate: -8 }}
+                  animate={
+                    phase === 'rustle'
+                      ? { opacity: 0, scale: 0.72, y: -38, rotate: -8 }
+                      : {
+                          opacity: [1, 1, 1],
+                          scale: [0.85, 1, 1.45],
+                          y: [-38, -36, 48],
+                          rotate: [-6, 2, 0],
+                        }
+                  }
+                  transition={
+                    phase === 'pull'
+                      ? { duration: 1.25, times: [0, 0.48, 1], ease: [0.22, 1, 0.36, 1] }
+                      : { duration: 0.2 }
+                  }
+                  className="relative"
+                >
+                  <RolledScrollSvg className="h-16 w-28 drop-shadow-[0_14px_24px_rgba(245,196,81,0.5)]" />
+                </motion.div>
+              </motion.div>
+
+              {/* 3. FRONT LAYER (z-30): Crimson velvet belly, snowflake & golden drawstring cleanly occluding the hand & scroll inside */}
+              <motion.div
+                initial={sackInitial}
+                animate={sackAnimate}
+                transition={sackTransition}
+                className="pointer-events-none absolute bottom-2 z-30"
+              >
+                <MiniSantaSackFrontSvg className="h-48 w-48" />
               </motion.div>
             </div>
 

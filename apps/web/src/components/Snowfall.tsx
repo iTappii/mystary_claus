@@ -11,13 +11,13 @@ type SnowflakeStyle = CSSProperties & {
 export function Snowfall({ enabled }: SnowfallProps) {
   const flakes = useMemo(
     () =>
-      Array.from({ length: 24 }, (_, idx) => ({
+      Array.from({ length: 14 }, (_, idx) => ({
         id: idx,
-        left: `${(idx * 4.3 + (idx % 3) * 1.7) % 100}%`,
-        size: 3 + (idx % 4) * 2,
-        duration: 9 + (idx % 7) * 2.2,
-        delay: -(idx * 0.9),
-        opacity: 0.25 + (idx % 4) * 0.14,
+        left: `${(idx * 7.1 + (idx % 3) * 2.1) % 100}%`,
+        size: 3 + (idx % 3) * 2,
+        duration: 10 + (idx % 6) * 2.2,
+        delay: -(idx * 1.1),
+        opacity: 0.22 + (idx % 4) * 0.12,
       })),
     [],
   );
@@ -25,7 +25,11 @@ export function Snowfall({ enabled }: SnowfallProps) {
   if (!enabled) return null;
 
   return (
-    <div aria-hidden="true" className="pointer-events-none fixed inset-0 overflow-hidden z-0">
+    <div
+      aria-hidden="true"
+      className="pointer-events-none fixed inset-0 overflow-hidden z-0"
+      style={{ contain: 'strict' }}
+    >
       {flakes.map((flake) => {
         const style: SnowflakeStyle = {
           left: flake.left,

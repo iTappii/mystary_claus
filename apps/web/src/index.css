@@ -21,19 +21,19 @@
 .glass-card {
   background: linear-gradient(
     150deg,
-    rgba(21, 38, 59, 0.78) 0%,
-    rgba(12, 23, 38, 0.9) 100%
+    rgba(21, 38, 59, 0.86) 0%,
+    rgba(12, 23, 38, 0.94) 100%
   );
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   border: 1px solid rgba(255, 255, 255, 0.09);
-  box-shadow: 0 12px 36px -12px rgba(0, 0, 0, 0.55);
+  box-shadow: 0 12px 32px -12px rgba(0, 0, 0, 0.55);
 }
 
 .glass-pill {
-  background: rgba(17, 31, 49, 0.78);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+  background: rgba(17, 31, 49, 0.86);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
   border: 1px solid rgba(255, 255, 255, 0.1);
 }
 
@@ -176,6 +176,7 @@
   animation-name: snowfall;
   animation-timing-function: linear;
   animation-iteration-count: infinite;
+  will-change: transform;
 }
 
 @media (prefers-reduced-motion: reduce) {

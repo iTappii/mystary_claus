@@ -164,99 +164,7 @@ export function DetectiveMiniGamesSection({
             </span>
           </button>
 
-          {/* 2. Safe Lock Mastermind */}
-          <button
-            type="button"
-            disabled={!safeUnlocked}
-            onClick={() => {
-              triggerHaptic('selection');
-              setSafeOpen(true);
-            }}
-            className={`flex items-center justify-between gap-3 rounded-2xl border p-3 text-left transition sm:flex-col sm:items-start ${
-              safeProgress?.completed
-                ? 'border-emerald-400/35 bg-emerald-500/10'
-                : safeUnlocked
-                  ? 'border-white/12 bg-winter-950/65 hover:border-festive-gold/50 active:scale-[0.98]'
-                  : 'border-white/10 bg-winter-950/40 opacity-65'
-            }`}
-          >
-            <div className="flex items-center gap-2.5 sm:w-full sm:justify-between">
-              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-festive-red/20 text-festive-gold">
-                <Lock className="h-5 w-5" />
-              </span>
-              <div className="sm:hidden">
-                <p className="text-xs font-extrabold text-white">
-                  {t('detective.safeTitle', { defaultValue: 'Взлом сейфа' })}
-                </p>
-                <p className="text-[10px] text-slate-400">
-                  {safeUnlocked
-                    ? t('detective.safeRewardShort', { defaultValue: 'Награда: алиби / анти-буква' })
-                    : safeCountdown
-                      ? t('detective.miniGameComingSoonIn', {
-                          time: safeCountdown,
-                          defaultValue: `Мини-игра скоро будет доступна · через ${safeCountdown}`,
-                        })
-                      : t('detective.miniGameComingSoon', {
-                          defaultValue: 'Мини-игра скоро будет доступна',
-                        })}
-                </p>
-              </div>
-              {safeProgress?.completed && (
-                <CheckCircle2 className="hidden h-4 w-4 text-emerald-400 sm:block" />
-              )}
-            </div>
-            <div className="hidden sm:block">
-              <p className="text-xs font-extrabold text-white">
-                {t('detective.safeTitle', { defaultValue: 'Взлом сейфа' })}
-              </p>
-              <p className="text-[10px] text-slate-400">
-                {safeUnlocked
-                  ? t('detective.safeRewardShort', { defaultValue: 'Награда: алиби / анти-буква' })
-                  : safeCountdown
-                    ? t('detective.miniGameComingSoonIn', {
-                        time: safeCountdown,
-                        defaultValue: `Мини-игра скоро будет доступна · через ${safeCountdown}`,
-                      })
-                    : t('detective.miniGameComingSoon', {
-                        defaultValue: 'Мини-игра скоро будет доступна',
-                      })}
-              </p>
-            </div>
-            <span
-              className={`inline-flex shrink-0 items-center gap-1 rounded-xl px-2.5 py-1 text-[10px] font-extrabold ${
-                safeProgress?.completed
-                  ? safeProgress.scratched
-                    ? 'bg-emerald-500/20 text-emerald-200'
-                    : 'bg-sky-400/25 text-sky-200'
-                  : safeUnlocked
-                    ? 'bg-festive-gold text-winter-950'
-                    : 'bg-white/10 text-slate-400'
-              }`}
-            >
-              {safeProgress?.completed ? (
-                safeProgress.scratched ? (
-                  <>
-                    <CheckCircle2 className="h-3 w-3" />
-                    <span>{t('detective.gameDone', { defaultValue: 'Пройдено' })}</span>
-                  </>
-                ) : (
-                  <>
-                    <Snowflake className="h-3 w-3" />
-                    <span>{t('detective.scratchBadge', { defaultValue: 'Сотри!' })}</span>
-                  </>
-                )
-              ) : safeUnlocked ? (
-                <>
-                  <Play className="h-3 w-3" />
-                  <span>{t('detective.playBtn', { defaultValue: 'Играть' })}</span>
-                </>
-              ) : (
-                <span>🔒 {t('detective.waitingShort', { defaultValue: 'Скоро' })}</span>
-              )}
-            </span>
-          </button>
-
-          {/* 3. Santa Vibe Quiz */}
+          {/* 2. Santa Vibe Quiz */}
           <button
             type="button"
             disabled={!vibeUnlocked || !vibe.santaVibeReady || Boolean(vibeProgress?.completed)}
@@ -333,6 +241,98 @@ export function DetectiveMiniGamesSection({
                   <span>{vibe.matchCount ?? 0}/5</span>
                 </>
               ) : vibeUnlocked && vibe.santaVibeReady ? (
+                <>
+                  <Play className="h-3 w-3" />
+                  <span>{t('detective.playBtn', { defaultValue: 'Играть' })}</span>
+                </>
+              ) : (
+                <span>🔒 {t('detective.waitingShort', { defaultValue: 'Скоро' })}</span>
+              )}
+            </span>
+          </button>
+
+          {/* 3. Safe Lock Mastermind (Finale!) */}
+          <button
+            type="button"
+            disabled={!safeUnlocked}
+            onClick={() => {
+              triggerHaptic('selection');
+              setSafeOpen(true);
+            }}
+            className={`flex items-center justify-between gap-3 rounded-2xl border p-3 text-left transition sm:flex-col sm:items-start ${
+              safeProgress?.completed
+                ? 'border-emerald-400/35 bg-emerald-500/10'
+                : safeUnlocked
+                  ? 'border-white/12 bg-winter-950/65 hover:border-festive-gold/50 active:scale-[0.98]'
+                  : 'border-white/10 bg-winter-950/40 opacity-65'
+            }`}
+          >
+            <div className="flex items-center gap-2.5 sm:w-full sm:justify-between">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-festive-red/20 text-festive-gold">
+                <Lock className="h-5 w-5" />
+              </span>
+              <div className="sm:hidden">
+                <p className="text-xs font-extrabold text-white">
+                  {t('detective.safeTitle', { defaultValue: 'Взлом сейфа' })}
+                </p>
+                <p className="text-[10px] text-slate-400">
+                  {safeUnlocked
+                    ? t('detective.safeRewardShort', { defaultValue: 'Финал: алиби и главная зацепка' })
+                    : safeCountdown
+                      ? t('detective.miniGameComingSoonIn', {
+                          time: safeCountdown,
+                          defaultValue: `Мини-игра скоро будет доступна · через ${safeCountdown}`,
+                        })
+                      : t('detective.miniGameComingSoon', {
+                          defaultValue: 'Мини-игра скоро будет доступна',
+                        })}
+                </p>
+              </div>
+              {safeProgress?.completed && (
+                <CheckCircle2 className="hidden h-4 w-4 text-emerald-400 sm:block" />
+              )}
+            </div>
+            <div className="hidden sm:block">
+              <p className="text-xs font-extrabold text-white">
+                {t('detective.safeTitle', { defaultValue: 'Взлом сейфа' })}
+              </p>
+              <p className="text-[10px] text-slate-400">
+                {safeUnlocked
+                  ? t('detective.safeRewardShort', { defaultValue: 'Финал: алиби и главная зацепка' })
+                  : safeCountdown
+                    ? t('detective.miniGameComingSoonIn', {
+                        time: safeCountdown,
+                        defaultValue: `Мини-игра скоро будет доступна · через ${safeCountdown}`,
+                      })
+                    : t('detective.miniGameComingSoon', {
+                        defaultValue: 'Мини-игра скоро будет доступна',
+                      })}
+              </p>
+            </div>
+            <span
+              className={`inline-flex shrink-0 items-center gap-1 rounded-xl px-2.5 py-1 text-[10px] font-extrabold ${
+                safeProgress?.completed
+                  ? safeProgress.scratched
+                    ? 'bg-emerald-500/20 text-emerald-200'
+                    : 'bg-sky-400/25 text-sky-200'
+                  : safeUnlocked
+                    ? 'bg-festive-gold text-winter-950'
+                    : 'bg-white/10 text-slate-400'
+              }`}
+            >
+              {safeProgress?.completed ? (
+                safeProgress.scratched ? (
+                  <>
+                    <CheckCircle2 className="h-3 w-3" />
+                    <span>{t('detective.gameDone', { defaultValue: 'Пройдено' })}</span>
+                  </>
+                ) : (
+                  <>
+                    <Snowflake className="h-3 w-3" />
+                    <span>{t('detective.scratchBadge', { defaultValue: 'Сотри!' })}</span>
+                  </>
+                )
+              ) : safeUnlocked ? (
                 <>
                   <Play className="h-3 w-3" />
                   <span>{t('detective.playBtn', { defaultValue: 'Играть' })}</span>

@@ -198,13 +198,13 @@ describe('Detective Mini-Games, Staggered Unlocks, Suspect Board, Free Santa Cha
       expect(byType.get('MEMORY')?.isUnlocked).toBe(true);
       expect(byType.get('MEMORY')?.unlockAt).toBeNull();
 
-      expect(byType.get('SAFE_LOCK')?.isUnlocked).toBe(false);
-      expect(byType.get('SAFE_LOCK')?.unlockAt).toBe(
+      expect(byType.get('VIBE_QUIZ')?.isUnlocked).toBe(false);
+      expect(byType.get('VIBE_QUIZ')?.unlockAt).toBe(
         new Date(recentDraw.getTime() + 24 * 60 * 60 * 1000).toISOString(),
       );
 
-      expect(byType.get('VIBE_QUIZ')?.isUnlocked).toBe(false);
-      expect(byType.get('VIBE_QUIZ')?.unlockAt).toBe(
+      expect(byType.get('SAFE_LOCK')?.isUnlocked).toBe(false);
+      expect(byType.get('SAFE_LOCK')?.unlockAt).toBe(
         new Date(recentDraw.getTime() + 48 * 60 * 60 * 1000).toISOString(),
       );
     });
@@ -477,10 +477,8 @@ describe('Detective Mini-Games, Staggered Unlocks, Suspect Board, Free Santa Cha
       expect(body.gameType).toBe('SAFE_LOCK');
       expect(body.completed).toBe(true);
       expect(body.alibiMemberId).toBeNull();
-      const match = body.rewardText.match(/точно НЕТ буквы «([^»]+)»/);
-      expect(match).not.toBeNull();
-      const absentLetter = match![1];
-      expect('ТИМУР').not.toContain(absentLetter);
+      expect(body.rewardText).toContain('состоит из 5 букв');
+      expect(body.rewardText).toContain('«Р»');
       expect(res.body).not.toContain('Тимур');
       expect(res.body).not.toContain('mem_santa');
     });

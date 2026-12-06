@@ -494,7 +494,7 @@
     "memoryLostTitle": "Ходы закончились!",
     "safeTitle": "Взлом сейфа Санты",
     "safeSubtitle": "Подбери 3 разных символа за {{attempts}} попыток. 🟢 — на месте, 🟡 — есть в коде",
-    "safeRewardShort": "Награда: алиби / анти-буква",
+    "safeRewardShort": "Финал: алиби и главная зацепка",
     "safeRewardTitle": "Зацепка из Сейфа · Секретное досье",
     "safeCheckBtn": "Проверить код",
     "safeWonTitle": "Сейф взломан!",

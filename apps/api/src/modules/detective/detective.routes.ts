@@ -125,41 +125,35 @@ function computeSafeLockSoftReward(params: {
   alreadyEliminatedIds: Set<string>;
   locale: BackendLocale;
 }): { rewardText: string; alibiMemberId: string | null } {
-  // Never spoil small groups: only grant an Alibi if at least 4 non-eliminated suspects remain
-  // (so after eliminating 1 innocent, at least 3 candidates are still left).
   const remainingAll = params.allSuspects.filter((s) => !params.alreadyEliminatedIds.has(s.id));
   const innocentPool = remainingAll.filter((s) => s.id !== params.giverMemberId);
+
+  const letters = Array.from(
+    params.giverDisplayName.replace(/[^a-zA-Zа-яА-ЯёЁәіңғүұқөһӘІҢҒҮҰҚӨҺ]/g, ''),
+  );
+  const nameLen = letters.length || Array.from(params.giverDisplayName.trim()).length;
+  const lastChar = (letters[letters.length - 1] ?? Array.from(params.giverDisplayName.trim()).pop() ?? '?').toUpperCase();
 
   if (remainingAll.length >= 4 && innocentPool.length >= 1) {
     const picked = innocentPool[Math.floor(Math.random() * innocentPool.length)];
     let rewardText: string;
     if (params.locale === 'en') {
-      rewardText = `Official Alibi: ${picked.displayName} is definitely NOT your Secret Santa!`;
+      rewardText = `Official Alibi: ${picked.displayName} is definitely NOT your Secret Santa! Also from the safe: your Santa's name has ${nameLen} letters and ends with "${lastChar}".`;
     } else if (params.locale === 'kk') {
-      rewardText = `Ресми алиби: ${picked.displayName} — сенің Құпия Аяз Атаң ЕМЕС!`;
+      rewardText = `Ресми алиби: ${picked.displayName} — сенің Құпия Аяз Атаң ЕМЕС! Ал сейфтен: шын Сантаның есімі ${nameLen} әріптен тұрады және «${lastChar}» әрпімен аяқталады.`;
     } else {
-      rewardText = `Официальное алиби: ${picked.displayName} — точно НЕ твой Тайный Санта!`;
+      rewardText = `Официальное алиби: ${picked.displayName} — точно НЕ твой Тайный Санта! А из сейфа: имя настоящего Санты состоит из ${nameLen} букв и заканчивается на «${lastChar}».`;
     }
     return { rewardText, alibiMemberId: picked.id };
   }
 
-  // Fallback for small groups: an "anti-letter" (one common letter NOT in Santa's name)
-  const upperName = params.giverDisplayName.toUpperCase();
-  const isCyrillic = /[А-ЯЁӘІҢҒҮҰҚӨҺ]/.test(upperName);
-  const alphabet = isCyrillic ? COMMON_CYRILLIC_LETTERS : COMMON_LATIN_LETTERS;
-  const absentLetters = alphabet.filter((ch) => !upperName.includes(ch));
-  const pickedLetter =
-    absentLetters.length > 0
-      ? absentLetters[Math.floor(Math.random() * absentLetters.length)]
-      : alphabet[0];
-
   let rewardText: string;
   if (params.locale === 'en') {
-    rewardText = `Your Secret Santa's name definitely does NOT contain the letter "${pickedLetter}".`;
+    rewardText = `Final clue from the safe: your Secret Santa's name has ${nameLen} letters and ends with "${lastChar}"!`;
   } else if (params.locale === 'kk') {
-    rewardText = `Құпия Аяз Атаңның есімінде «${pickedLetter}» әрпі жоқ.`;
+    rewardText = `Сейфтен финалдық айғақ: Құпия Аяз Атаңның есімі ${nameLen} әріптен тұрады және «${lastChar}» әрпімен аяқталады!`;
   } else {
-    rewardText = `В имени твоего Тайного Санты точно НЕТ буквы «${pickedLetter}».`;
+    rewardText = `Финальная зацепка из сейфа: имя твоего Тайного Санты состоит из ${nameLen} букв и заканчивается на «${lastChar}»!`;
   }
   return { rewardText, alibiMemberId: null };
 }
@@ -243,9 +237,9 @@ function computeMiniGameUnlock(
     return { isUnlocked: true, unlockAt: null };
   }
 
-  // Stagger unlocks gradually based on group pacing (default 48h -> Safe Lock +24h, Vibe Quiz +48h)
+  // Stagger unlocks gradually based on group pacing (default 48h -> Vibe Quiz +24h, Safe Lock finale +48h)
   const delayHours =
-    gameType === 'SAFE_LOCK' ? Math.max(12, Math.round(cooldownHours / 2)) : cooldownHours;
+    gameType === 'VIBE_QUIZ' ? Math.max(12, Math.round(cooldownHours / 2)) : cooldownHours;
   const unlockMs = drawCreatedAt.getTime() + delayHours * HOUR_MS;
   if (Date.now() >= unlockMs) {
     return { isUnlocked: true, unlockAt: null };

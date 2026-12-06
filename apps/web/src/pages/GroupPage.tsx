@@ -1678,12 +1678,21 @@ export function GroupPage() {
 
                 {editSheetTab === 'exclusions' && (
                   <div className="space-y-3.5">
-                    <p className="text-xs leading-relaxed text-slate-300">
-                      {t('group.exclusions.familyHint', {
-                        defaultValue:
-                          'Выберите участников, которым нельзя дарить друг другу подарки (например, члены семьи или пары) — жеребьёвка исключит их совпадение.',
-                      })}
-                    </p>
+                    {group.status === 'OPEN' ? (
+                      <p className="text-xs leading-relaxed text-slate-300">
+                        {t('group.exclusions.familyHint', {
+                          defaultValue:
+                            'Выберите участников, которым нельзя дарить друг другу подарки (например, члены семьи или пары) — жеребьёвка исключит их совпадение.',
+                        })}
+                      </p>
+                    ) : (
+                      <div className="rounded-2xl border border-amber-300/25 bg-amber-400/10 px-3.5 py-2.5 text-xs leading-relaxed text-amber-100">
+                        {t('group.exclusions.drawDoneHint', {
+                          defaultValue:
+                            'Жеребьёвка уже проведена — пары-табу можно настроить только до жеребьёвки.',
+                        })}
+                      </div>
+                    )}
 
                     {group.status === 'OPEN' && (
                       <form onSubmit={handleAddExclusion} className="space-y-2.5 rounded-2xl border border-white/10 bg-winter-950/65 p-3">

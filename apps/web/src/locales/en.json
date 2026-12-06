@@ -253,6 +253,7 @@
     "exclusions": {
       "title": "Exclusions (who should NOT gift whom)",
       "shortTab": "Exclusions",
+      "drawDoneHint": "The draw has already happened — exclusion pairs can only be set up before the draw.",
       "familyHint": "Select members who should not be paired with each other (for example, family members or couples) so the draw never matches them.",
       "empty": "No exclusions yet",
       "desc": "For example, couples or family members. The algorithm ensures nobody gifts themselves or their own Santa.",

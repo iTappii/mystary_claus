@@ -990,455 +990,457 @@ export function GroupPage() {
               </div>
             )}
 
-            {/* === 2 WISHLIST TABS BELOW THE GRAPH (Matches Sketch!) === */}
-            <div className="glass-card rounded-[26px] p-3.5 space-y-3.5">
-              {/* Two Sub-tab Pills: "Ваш вишлист" & "Вишлист дарящему" */}
-              <div
-                role="tablist"
-                className="grid grid-cols-2 gap-1.5 rounded-2xl border border-white/10 bg-winter-950/75 p-1"
-              >
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={wishlistSubTab === 'mine'}
-                  onClick={() => {
-                    triggerHaptic('selection');
-                    setWishlistSubTab('mine');
-                  }}
-                  className={`flex items-center justify-center gap-1.5 rounded-xl px-2.5 py-2 text-xs font-extrabold transition ${
-                    wishlistSubTab === 'mine'
-                      ? 'bg-white text-winter-950 shadow'
-                      : 'text-slate-300 hover:text-white'
-                  }`}
+            {/* === 2 WISHLIST TABS BELOW THE GRAPH (Festive Christmas Letter Frame) === */}
+            <div className="festive-wishlist-frame">
+              <div className="festive-wishlist-sheet p-3.5 space-y-3.5">
+                {/* Two Sub-tab Pills: "Ваш вишлист" & "Вишлист дарящему" */}
+                <div
+                  role="tablist"
+                  className="grid grid-cols-2 gap-1.5 rounded-2xl border border-amber-200/20 bg-black/30 p-1"
                 >
-                  <span>{t('group.subtabs.myWishlist', { defaultValue: 'Ваш вишлист' })}</span>
-                  {myMember?.hasWishlist && (
-                    <CheckCircle2
-                      className={`h-3.5 w-3.5 shrink-0 ${
-                        wishlistSubTab === 'mine' ? 'text-emerald-600' : 'text-emerald-400'
-                      }`}
-                    />
-                  )}
-                </button>
-
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={wishlistSubTab === 'recipient'}
-                  onClick={() => {
-                    triggerHaptic('selection');
-                    setWishlistSubTab('recipient');
-                  }}
-                  className={`flex items-center justify-center gap-1.5 rounded-xl px-2.5 py-2 text-xs font-extrabold transition ${
-                    wishlistSubTab === 'recipient'
-                      ? 'bg-festive-gold text-winter-950 shadow'
-                      : 'text-slate-300 hover:text-white'
-                  }`}
-                >
-                  {group.status === 'OPEN' && <Lock className="h-3 w-3 shrink-0 opacity-75" />}
-                  <span className="truncate">
-                    {t('group.subtabs.recipientWishlist', { defaultValue: 'Вишлист дарящему' })}
-                  </span>
-                </button>
-              </div>
-
-              {/* Sub-tab Content */}
-              {wishlistSubTab === 'mine' ? (
-                <MyWishlistPanel
-                  groupId={group.id}
-                  allowAnonymousDelivery={group.allowAnonymousDelivery}
-                  refreshKey={wishlistRefreshKey}
-                  onUpdated={() => void loadGroup()}
-                  onOpenAiTab={() => selectMainTab('ai')}
-                />
-              ) : group.status === 'OPEN' ? (
-                /* Before Draw: Clearly state draw hasn't started yet */
-                <div className="rounded-2xl border border-dashed border-white/15 bg-winter-950/50 p-6 text-center space-y-2.5">
-                  <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl border border-festive-gold/25 bg-festive-gold/10 text-festive-gold">
-                    <Lock className="h-5 w-5" />
-                  </div>
-                  <h3 className="text-sm font-extrabold text-white">
-                    {t('group.recipientLockedTitle', {
-                      defaultValue: 'Жеребьёвка ещё не началась',
-                    })}
-                  </h3>
-                  <p className="mx-auto max-w-xs text-xs leading-relaxed text-slate-400">
-                    {t('group.recipientLockedDesc', {
-                      defaultValue:
-                        'Как только организатор запустит жеребьёвку (минимум 3 участника), здесь откроется человек, которому вы дарите подарок, и его вишлист.',
-                    })}
-                  </p>
-                </div>
-              ) : assignment ? (
-                /* After Draw: Recipient Wishlist + Gift Controls + Delivery + Chat Button */
-                <div className="space-y-3.5">
-                  {recipientError && (
-                    <div
-                      role="alert"
-                      className="rounded-xl border border-festive-red/40 bg-festive-red/15 px-3 py-2 text-xs text-rose-200"
-                    >
-                      {recipientError}
-                    </div>
-                  )}
-
-                  {/* Assigned Recipient Header Card */}
-                  <div className="flex items-center justify-between gap-3 rounded-2xl border border-festive-gold/30 bg-gradient-to-r from-festive-red/20 via-winter-900 to-festive-gold/10 p-3.5">
-                    <div className="flex min-w-0 items-center gap-3">
-                      <Avatar
-                        avatarUrl={assignment.receiver.avatarUrl}
-                        name={assignment.receiver.displayName}
-                        size="md"
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={wishlistSubTab === 'mine'}
+                    onClick={() => {
+                      triggerHaptic('selection');
+                      setWishlistSubTab('mine');
+                    }}
+                    className={`flex items-center justify-center gap-1.5 rounded-xl px-2.5 py-2 text-xs font-extrabold transition ${
+                      wishlistSubTab === 'mine'
+                        ? 'bg-[#fff9ec] text-[#5c0d19] shadow-sm'
+                        : 'text-amber-50/85 hover:text-white'
+                    }`}
+                  >
+                    <span>{t('group.subtabs.myWishlist', { defaultValue: 'Ваш вишлист' })}</span>
+                    {myMember?.hasWishlist && (
+                      <CheckCircle2
+                        className={`h-3.5 w-3.5 shrink-0 ${
+                          wishlistSubTab === 'mine' ? 'text-emerald-700' : 'text-emerald-300'
+                        }`}
                       />
-                      <div className="min-w-0">
-                        <p className="text-[10px] font-bold uppercase tracking-wider text-festive-gold">
-                          {t('group.recipient.youAreSantaFor')}
-                        </p>
-                        <p className="truncate text-base font-extrabold text-white">
-                          {assignment.receiver.displayName}
-                        </p>
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={wishlistSubTab === 'recipient'}
+                    onClick={() => {
+                      triggerHaptic('selection');
+                      setWishlistSubTab('recipient');
+                    }}
+                    className={`flex items-center justify-center gap-1.5 rounded-xl px-2.5 py-2 text-xs font-extrabold transition ${
+                      wishlistSubTab === 'recipient'
+                        ? 'bg-[#fff9ec] text-[#5c0d19] shadow-sm'
+                        : 'text-amber-50/85 hover:text-white'
+                    }`}
+                  >
+                    {group.status === 'OPEN' && <Lock className="h-3 w-3 shrink-0 opacity-75" />}
+                    <span className="truncate">
+                      {t('group.subtabs.recipientWishlist', { defaultValue: 'Вишлист дарящему' })}
+                    </span>
+                  </button>
+                </div>
+
+                {/* Sub-tab Content */}
+                {wishlistSubTab === 'mine' ? (
+                  <MyWishlistPanel
+                    groupId={group.id}
+                    allowAnonymousDelivery={group.allowAnonymousDelivery}
+                    refreshKey={wishlistRefreshKey}
+                    onUpdated={() => void loadGroup()}
+                    onOpenAiTab={() => selectMainTab('ai')}
+                  />
+                ) : group.status === 'OPEN' ? (
+                  /* Before Draw: Clearly state draw hasn't started yet */
+                  <div className="rounded-2xl border border-dashed border-amber-200/25 bg-black/25 p-6 text-center space-y-2.5">
+                    <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl border border-festive-gold/30 bg-festive-gold/15 text-festive-gold">
+                      <Lock className="h-5 w-5" />
+                    </div>
+                    <h3 className="text-sm font-extrabold text-white">
+                      {t('group.recipientLockedTitle', {
+                        defaultValue: 'Жеребьёвка ещё не началась',
+                      })}
+                    </h3>
+                    <p className="mx-auto max-w-xs text-xs leading-relaxed text-amber-100/75">
+                      {t('group.recipientLockedDesc', {
+                        defaultValue:
+                          'Как только организатор запустит жеребьёвку (минимум 3 участника), здесь откроется человек, которому вы дарите подарок, и его вишлист.',
+                      })}
+                    </p>
+                  </div>
+                ) : assignment ? (
+                  /* After Draw: Recipient Wishlist + Gift Controls + Delivery + Chat Button */
+                  <div className="space-y-3.5">
+                    {recipientError && (
+                      <div
+                        role="alert"
+                        className="rounded-xl border border-rose-300/35 bg-black/35 px-3 py-2 text-xs text-rose-100"
+                      >
+                        {recipientError}
+                      </div>
+                    )}
+
+                    {/* Assigned Recipient Header Card */}
+                    <div className="flex items-center justify-between gap-3 rounded-2xl border border-amber-200/25 bg-black/30 p-3.5">
+                      <div className="flex min-w-0 items-center gap-3">
+                        <Avatar
+                          avatarUrl={assignment.receiver.avatarUrl}
+                          name={assignment.receiver.displayName}
+                          size="md"
+                        />
+                        <div className="min-w-0">
+                          <p className="text-[10px] font-bold uppercase tracking-wider text-festive-gold">
+                            {t('group.recipient.youAreSantaFor')}
+                          </p>
+                          <p className="truncate text-base font-extrabold text-white">
+                            {assignment.receiver.displayName}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            triggerHaptic('selection');
+                            setDrawCeremonyOpen(true);
+                          }}
+                          title={t('drawCeremony.replayTitle', { defaultValue: 'Повторить анимацию свитка' })}
+                          aria-label={t('drawCeremony.replayTitle', { defaultValue: 'Повторить анимацию свитка' })}
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-festive-gold/30 bg-festive-gold/15 text-festive-gold transition hover:bg-festive-gold/25"
+                        >
+                          <Sparkles className="h-3.5 w-3.5" />
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            triggerHaptic('selection');
+                            setChatInitialChannel('recipient');
+                            setChatDrawerOpen(true);
+                          }}
+                          className="relative inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-amber-100/20 bg-black/35 px-3 py-2 text-[11px] font-bold text-white hover:border-festive-gold/50"
+                        >
+                          <MessageCircle className="h-3.5 w-3.5 text-festive-gold" />
+                          <span>{t('group.tabs.chat')}</span>
+                          {chatUnread.recipient > 0 && (
+                            <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-festive-red px-1 text-[9px] font-bold text-white">
+                              {chatUnread.recipient}
+                            </span>
+                          )}
+                        </button>
                       </div>
                     </div>
 
-                    <div className="flex shrink-0 items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          triggerHaptic('selection');
-                          setDrawCeremonyOpen(true);
-                        }}
-                        title={t('drawCeremony.replayTitle', { defaultValue: 'Повторить анимацию свитка' })}
-                        aria-label={t('drawCeremony.replayTitle', { defaultValue: 'Повторить анимацию свитка' })}
-                        className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-festive-gold/30 bg-festive-gold/10 text-festive-gold transition hover:bg-festive-gold/20"
-                      >
-                        <Sparkles className="h-3.5 w-3.5" />
-                      </button>
+                    {/* Recipient's Wishlist Items */}
+                    {assignment.receiver.wishlist &&
+                    assignment.receiver.wishlist.items.length > 0 ? (
+                      <div className="space-y-2">
+                        {assignment.receiver.wishlist.items.map((item) => (
+                          <div
+                            key={item.id}
+                            className="flex items-start gap-3 rounded-2xl border border-amber-100/15 bg-black/25 p-3"
+                          >
+                            {item.imageUrl && !brokenRecipientImages[item.id] ? (
+                              <img
+                                src={item.imageUrl}
+                                alt={item.title}
+                                onError={() =>
+                                  setBrokenRecipientImages((p) => ({ ...p, [item.id]: true }))
+                                }
+                                className="h-12 w-12 shrink-0 rounded-xl border border-amber-100/15 object-cover"
+                              />
+                            ) : (
+                              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-festive-gold/15 text-festive-gold">
+                                <Gift className="h-5 w-5" />
+                              </div>
+                            )}
 
-                      <button
-                        type="button"
-                        onClick={() => {
-                          triggerHaptic('selection');
-                          setChatInitialChannel('recipient');
-                          setChatDrawerOpen(true);
-                        }}
-                        className="relative inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-white/15 bg-winter-950/70 px-3 py-2 text-[11px] font-bold text-white hover:border-festive-gold/40"
-                      >
-                        <MessageCircle className="h-3.5 w-3.5 text-festive-gold" />
-                        <span>{t('group.tabs.chat')}</span>
-                        {chatUnread.recipient > 0 && (
-                          <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-festive-red px-1 text-[9px] font-bold text-white">
-                            {chatUnread.recipient}
-                          </span>
-                        )}
-                      </button>
-                    </div>
-                  </div>
+                            <div className="min-w-0 flex-1">
+                              <p className="text-xs font-bold text-white">{item.title}</p>
+                              <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                                {item.price !== null && (
+                                  <span className="rounded-md bg-white/10 px-1.5 py-0.5 text-[10px] font-semibold text-amber-200">
+                                    {formatMoney(item.price, item.currency, i18n.language)}
+                                  </span>
+                                )}
+                                {item.url && isSafeHttpUrl(item.url) && (
+                                  <button
+                                    type="button"
+                                    onClick={() => openExternalLink(item.url!)}
+                                    className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-sky-300 hover:underline"
+                                  >
+                                    <span>{t('wishlist.openLink')}</span>
+                                    <ExternalLink className="h-2.5 w-2.5" />
+                                  </button>
+                                )}
+                              </div>
+                              {item.comment && (
+                                <p className="mt-1 text-[11px] text-amber-100/75">{item.comment}</p>
+                              )}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="rounded-2xl border border-amber-100/15 bg-black/25 p-4 text-center text-xs text-amber-100/75">
+                        {t('group.recipient.emptyWishlist')}
+                      </div>
+                    )}
 
-                  {/* Recipient's Wishlist Items */}
-                  {assignment.receiver.wishlist &&
-                  assignment.receiver.wishlist.items.length > 0 ? (
-                    <div className="space-y-2">
-                      {assignment.receiver.wishlist.items.map((item) => (
-                        <div
-                          key={item.id}
-                          className="flex items-start gap-3 rounded-2xl border border-white/10 bg-winter-950/60 p-3"
-                        >
-                          {item.imageUrl && !brokenRecipientImages[item.id] ? (
-                            <img
-                              src={item.imageUrl}
-                              alt={item.title}
-                              onError={() =>
-                                setBrokenRecipientImages((p) => ({ ...p, [item.id]: true }))
-                              }
-                              className="h-12 w-12 shrink-0 rounded-xl object-cover border border-white/10"
-                            />
-                          ) : (
-                            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-festive-gold/10 text-festive-gold">
-                              <Gift className="h-5 w-5" />
+                    {/* Recipient Preferences (Sizes / Anti-wishlist / Notes / PVZ) */}
+                    {assignment.receiver.wishlist &&
+                      (assignment.receiver.wishlist.sizes ||
+                        assignment.receiver.wishlist.antiWishlist ||
+                        assignment.receiver.wishlist.notes ||
+                        assignment.receiver.wishlist.needsDelivery) && (
+                        <div className="space-y-1.5 rounded-2xl border border-amber-100/15 bg-black/25 p-3 text-xs">
+                          {assignment.receiver.wishlist.sizes && (
+                            <p className="text-amber-50">
+                              <span className="font-bold text-festive-gold">
+                                {t('wishlist.sizesLabel')}:{' '}
+                              </span>
+                              {assignment.receiver.wishlist.sizes}
+                            </p>
+                          )}
+                          {assignment.receiver.wishlist.antiWishlist && (
+                            <p className="text-rose-100">
+                              <span className="font-bold text-rose-300">
+                                {t('wishlist.antiWishlistLabel')}:{' '}
+                              </span>
+                              {assignment.receiver.wishlist.antiWishlist}
+                            </p>
+                          )}
+                          {assignment.receiver.wishlist.notes && (
+                            <p className="text-amber-50/90">
+                              <span className="font-bold text-amber-100">
+                                {t('wishlist.notesLabel')}:{' '}
+                              </span>
+                              {assignment.receiver.wishlist.notes}
+                            </p>
+                          )}
+                          {assignment.receiver.wishlist.needsDelivery && (
+                            <div className="mt-2 rounded-xl border border-sky-300/25 bg-black/25 p-2.5 text-[11px] text-sky-100">
+                              <p className="flex items-center gap-1 font-bold text-sky-300">
+                                <MapPin className="h-3.5 w-3.5" />
+                                <span>{t('group.recipient.anonymousDeliveryTitle')}</span>
+                              </p>
+                              <p className="mt-1">
+                                {assignment.receiver.wishlist.deliveryCity} ·{' '}
+                                {assignment.receiver.wishlist.deliveryProvider
+                                  ? localizeDeliveryProvider(
+                                      assignment.receiver.wishlist.deliveryProvider,
+                                      i18n.language,
+                                    )
+                                  : ''}
+                              </p>
+                              <p className="font-semibold">
+                                {assignment.receiver.wishlist.pickupPointAddress}
+                              </p>
+                              {assignment.receiver.wishlist.pickupPointNote && (
+                                <p className="text-sky-100/80">
+                                  {assignment.receiver.wishlist.pickupPointNote}
+                                </p>
+                              )}
                             </div>
                           )}
+                        </div>
+                      )}
 
-                          <div className="min-w-0 flex-1">
-                            <p className="text-xs font-bold text-white">{item.title}</p>
-                            <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                              {item.price !== null && (
-                                <span className="rounded-md bg-white/10 px-1.5 py-0.5 text-[10px] font-semibold text-amber-200">
-                                  {formatMoney(item.price, item.currency, i18n.language)}
-                                </span>
-                              )}
-                              {item.url && isSafeHttpUrl(item.url) && (
+                    {/* Quick Actions: Bought Toggle + AI Ideas */}
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        disabled={togglingBought || assignment.giftReceived}
+                        onClick={handleToggleBought}
+                        className={`inline-flex items-center justify-center gap-1.5 rounded-xl border py-2.5 text-xs font-extrabold transition ${
+                          assignment.giftBought
+                            ? 'border-emerald-400/45 bg-emerald-500/20 text-emerald-200'
+                            : 'border-amber-100/20 bg-black/30 text-white hover:border-festive-gold/50'
+                        }`}
+                      >
+                        {togglingBought ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                        )}
+                        <span>
+                          {assignment.giftBought
+                            ? t('group.recipient.giftBoughtDone')
+                            : t('group.recipient.markGiftBought')}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={loadingIdeas}
+                        onClick={handleLoadAiIdeas}
+                        className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-festive-gold/35 bg-festive-gold/15 py-2.5 text-xs font-extrabold text-festive-gold transition hover:bg-festive-gold/25 disabled:opacity-50"
+                      >
+                        {loadingIdeas ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Sparkles className="h-3.5 w-3.5" />
+                        )}
+                        <span>{t('group.recipient.aiIdeasButton')}</span>
+                      </button>
+                    </div>
+
+                    {aiIdeasError && (
+                      <p className="text-xs text-rose-200">{aiIdeasError}</p>
+                    )}
+
+                    {aiIdeas.length > 0 && (
+                      <div className="space-y-2 rounded-2xl border border-amber-200/25 bg-black/30 p-3">
+                        {aiIdeas.map((idea, idx) => (
+                          <div key={idx} className="rounded-xl border border-amber-100/15 bg-black/25 p-2.5 space-y-1">
+                            <div className="flex items-center justify-between gap-2">
+                              <p className="text-xs font-bold text-white">{idea.title}</p>
+                              <span className="shrink-0 text-[10px] font-bold text-festive-gold">
+                                {idea.approxPrice}
+                              </span>
+                            </div>
+                            <p className="text-[11px] text-amber-100/75">{idea.reason}</p>
+                            <div className="flex gap-2 pt-1">
+                              {isSafeHttpUrl(idea.kaspiSearchUrl) && (
                                 <button
                                   type="button"
-                                  onClick={() => openExternalLink(item.url!)}
-                                  className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-sky-300 hover:underline"
+                                  onClick={() => openExternalLink(idea.kaspiSearchUrl)}
+                                  className="text-[10px] font-bold text-sky-300 hover:underline"
                                 >
-                                  <span>{t('wishlist.openLink')}</span>
-                                  <ExternalLink className="h-2.5 w-2.5" />
+                                  Kaspi ↗
+                                </button>
+                              )}
+                              {isSafeHttpUrl(idea.wbSearchUrl) && (
+                                <button
+                                  type="button"
+                                  onClick={() => openExternalLink(idea.wbSearchUrl)}
+                                  className="text-[10px] font-bold text-purple-300 hover:underline"
+                                >
+                                  WB ↗
                                 </button>
                               )}
                             </div>
-                            {item.comment && (
-                              <p className="mt-1 text-[11px] text-slate-400">{item.comment}</p>
-                            )}
                           </div>
-                        </div>
-                      ))}
-                    </div>
-                  ) : (
-                    <div className="rounded-2xl border border-white/10 bg-winter-950/50 p-4 text-center text-xs text-slate-400">
-                      {t('group.recipient.emptyWishlist')}
-                    </div>
-                  )}
+                        ))}
+                      </div>
+                    )}
 
-                  {/* Recipient Preferences (Sizes / Anti-wishlist / Notes / PVZ) */}
-                  {assignment.receiver.wishlist &&
-                    (assignment.receiver.wishlist.sizes ||
-                      assignment.receiver.wishlist.antiWishlist ||
-                      assignment.receiver.wishlist.notes ||
-                      assignment.receiver.wishlist.needsDelivery) && (
-                      <div className="space-y-1.5 rounded-2xl border border-white/10 bg-winter-950/55 p-3 text-xs">
-                        {assignment.receiver.wishlist.sizes && (
-                          <p className="text-slate-200">
-                            <span className="font-bold text-festive-gold">
-                              {t('wishlist.sizesLabel')}:{' '}
-                            </span>
-                            {assignment.receiver.wishlist.sizes}
-                          </p>
-                        )}
-                        {assignment.receiver.wishlist.antiWishlist && (
-                          <p className="text-rose-200">
-                            <span className="font-bold text-festive-red">
-                              {t('wishlist.antiWishlistLabel')}:{' '}
-                            </span>
-                            {assignment.receiver.wishlist.antiWishlist}
-                          </p>
-                        )}
-                        {assignment.receiver.wishlist.notes && (
-                          <p className="text-slate-300">
-                            <span className="font-bold text-slate-200">
-                              {t('wishlist.notesLabel')}:{' '}
-                            </span>
-                            {assignment.receiver.wishlist.notes}
-                          </p>
-                        )}
-                        {assignment.receiver.wishlist.needsDelivery && (
-                          <div className="mt-2 rounded-xl border border-sky-400/25 bg-sky-500/10 p-2.5 text-[11px] text-sky-100">
-                            <p className="flex items-center gap-1 font-bold text-sky-300">
-                              <MapPin className="h-3.5 w-3.5" />
-                              <span>{t('group.recipient.anonymousDeliveryTitle')}</span>
-                            </p>
-                            <p className="mt-1">
-                              {assignment.receiver.wishlist.deliveryCity} ·{' '}
-                              {assignment.receiver.wishlist.deliveryProvider
-                                ? localizeDeliveryProvider(
-                                    assignment.receiver.wishlist.deliveryProvider,
-                                    i18n.language,
-                                  )
-                                : ''}
-                            </p>
-                            <p className="font-semibold">
-                              {assignment.receiver.wishlist.pickupPointAddress}
-                            </p>
-                            {assignment.receiver.wishlist.pickupPointNote && (
-                              <p className="text-slate-300">
-                                {assignment.receiver.wishlist.pickupPointNote}
-                              </p>
-                            )}
-                          </div>
+                    {/* Collapsible Delivery Status Form (if enabled) */}
+                    {group.allowAnonymousDelivery && !assignment.giftReceived && (
+                      <div className="rounded-2xl border border-amber-100/15 bg-black/25 overflow-hidden">
+                        <button
+                          type="button"
+                          onClick={() => setDeliveryFormOpen((v) => !v)}
+                          className="flex w-full items-center justify-between px-3.5 py-2.5 text-xs font-bold text-amber-50"
+                        >
+                          <span className="flex items-center gap-2">
+                            <Truck className="h-3.5 w-3.5 text-sky-300" />
+                            <span>{t('group.recipient.relayTrackingTitle')}</span>
+                          </span>
+                          {deliveryFormOpen ? (
+                            <ChevronUp className="h-4 w-4" />
+                          ) : (
+                            <ChevronDown className="h-4 w-4" />
+                          )}
+                        </button>
+
+                        {deliveryFormOpen && (
+                          <form
+                            onSubmit={handleSaveDelivery}
+                            className="space-y-2.5 border-t border-amber-100/15 p-3.5"
+                          >
+                            <div className="grid grid-cols-2 gap-2">
+                              <select
+                                value={deliveryStatus}
+                                onChange={(e) => setDeliveryStatus(e.target.value as DeliveryStatus)}
+                                className="rounded-xl border border-amber-100/20 bg-black/35 px-2.5 py-2 text-xs text-white"
+                              >
+                                <option value="PREPARING">{t('group.deliveryStatus.PREPARING')}</option>
+                                <option value="SHIPPED">{t('group.deliveryStatus.SHIPPED')}</option>
+                                <option value="READY_FOR_PICKUP">
+                                  {t('group.deliveryStatus.READY_FOR_PICKUP')}
+                                </option>
+                              </select>
+                              <select
+                                value={deliveryCarrier}
+                                onChange={(e) => setDeliveryCarrier(e.target.value)}
+                                className="rounded-xl border border-amber-100/20 bg-black/35 px-2.5 py-2 text-xs text-white"
+                              >
+                                {DELIVERY_PROVIDERS.map((p) => (
+                                  <option key={p} value={p}>
+                                    {localizeDeliveryProvider(p, i18n.language)}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                            <input
+                              type="text"
+                              value={trackingCode}
+                              onChange={(e) => setTrackingCode(e.target.value)}
+                              placeholder={t('group.recipient.trackingPlaceholder')}
+                              className="w-full rounded-xl border border-amber-100/20 bg-black/35 px-3 py-2 text-xs text-white placeholder:text-amber-100/50"
+                            />
+                            <input
+                              type="text"
+                              value={deliveryNote}
+                              onChange={(e) => setDeliveryNote(e.target.value)}
+                              placeholder={t('group.recipient.deliveryNotePlaceholder')}
+                              className="w-full rounded-xl border border-amber-100/20 bg-black/35 px-3 py-2 text-xs text-white placeholder:text-amber-100/50"
+                            />
+                            <button
+                              type="submit"
+                              disabled={savingDelivery}
+                              className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-sky-500 py-2 text-xs font-extrabold text-winter-950"
+                            >
+                              {savingDelivery && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                              <span>
+                                {deliverySaved
+                                  ? t('group.recipient.deliverySent')
+                                  : t('group.recipient.updateDelivery')}
+                              </span>
+                            </button>
+                          </form>
                         )}
                       </div>
                     )}
 
-                  {/* Quick Actions: Bought Toggle + AI Ideas */}
-                  <div className="grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      disabled={togglingBought || assignment.giftReceived}
-                      onClick={handleToggleBought}
-                      className={`inline-flex items-center justify-center gap-1.5 rounded-xl border py-2.5 text-xs font-extrabold transition ${
-                        assignment.giftBought
-                          ? 'border-emerald-400/45 bg-emerald-500/20 text-emerald-200'
-                          : 'border-white/15 bg-winter-900 text-white hover:border-festive-gold/50'
-                      }`}
-                    >
-                      {togglingBought ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      ) : (
-                        <CheckCircle2 className="h-3.5 w-3.5" />
-                      )}
-                      <span>
-                        {assignment.giftBought
-                          ? t('group.recipient.giftBoughtDone')
-                          : t('group.recipient.markGiftBought')}
-                      </span>
-                    </button>
-
-                    <button
-                      type="button"
-                      disabled={loadingIdeas}
-                      onClick={handleLoadAiIdeas}
-                      className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-festive-gold/35 bg-festive-gold/10 py-2.5 text-xs font-extrabold text-festive-gold transition hover:bg-festive-gold/20 disabled:opacity-50"
-                    >
-                      {loadingIdeas ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      ) : (
-                        <Sparkles className="h-3.5 w-3.5" />
-                      )}
-                      <span>{t('group.recipient.aiIdeasButton')}</span>
-                    </button>
-                  </div>
-
-                  {aiIdeasError && (
-                    <p className="text-xs text-rose-300">{aiIdeasError}</p>
-                  )}
-
-                  {aiIdeas.length > 0 && (
-                    <div className="space-y-2 rounded-2xl border border-festive-gold/25 bg-winter-950/70 p-3">
-                      {aiIdeas.map((idea, idx) => (
-                        <div key={idx} className="rounded-xl border border-white/10 bg-winter-900/80 p-2.5 space-y-1">
-                          <div className="flex items-center justify-between gap-2">
-                            <p className="text-xs font-bold text-white">{idea.title}</p>
-                            <span className="shrink-0 text-[10px] font-bold text-festive-gold">
-                              {idea.approxPrice}
-                            </span>
-                          </div>
-                          <p className="text-[11px] text-slate-400">{idea.reason}</p>
-                          <div className="flex gap-2 pt-1">
-                            {isSafeHttpUrl(idea.kaspiSearchUrl) && (
-                              <button
-                                type="button"
-                                onClick={() => openExternalLink(idea.kaspiSearchUrl)}
-                                className="text-[10px] font-bold text-sky-300 hover:underline"
-                              >
-                                Kaspi ↗
-                              </button>
-                            )}
-                            {isSafeHttpUrl(idea.wbSearchUrl) && (
-                              <button
-                                type="button"
-                                onClick={() => openExternalLink(idea.wbSearchUrl)}
-                                className="text-[10px] font-bold text-purple-300 hover:underline"
-                              >
-                                WB ↗
-                              </button>
-                            )}
-                          </div>
+                    {/* Incoming Gift Status Card */}
+                    {incoming && (
+                      <div className="flex items-center justify-between gap-2 rounded-2xl border border-amber-100/15 bg-black/25 px-3.5 py-2.5">
+                        <div className="flex items-center gap-2 text-xs">
+                          <Package className="h-4 w-4 text-festive-gold" />
+                          <span className="text-amber-50">
+                            {incoming.giftReceived
+                              ? t('group.incomingReceived')
+                              : incoming.deliveryStatus !== 'NONE'
+                                ? t(`group.deliveryStatus.${incoming.deliveryStatus}`)
+                                : incoming.giftBought
+                                  ? t('group.incomingBought')
+                                  : t('group.incomingChoosing')}
+                          </span>
                         </div>
-                      ))}
-                    </div>
-                  )}
-
-                  {/* Collapsible Delivery Status Form (if enabled) */}
-                  {group.allowAnonymousDelivery && !assignment.giftReceived && (
-                    <div className="rounded-2xl border border-white/10 bg-winter-950/50 overflow-hidden">
-                      <button
-                        type="button"
-                        onClick={() => setDeliveryFormOpen((v) => !v)}
-                        className="flex w-full items-center justify-between px-3.5 py-2.5 text-xs font-bold text-slate-200"
-                      >
-                        <span className="flex items-center gap-2">
-                          <Truck className="h-3.5 w-3.5 text-sky-300" />
-                          <span>{t('group.recipient.relayTrackingTitle')}</span>
-                        </span>
-                        {deliveryFormOpen ? (
-                          <ChevronUp className="h-4 w-4" />
-                        ) : (
-                          <ChevronDown className="h-4 w-4" />
-                        )}
-                      </button>
-
-                      {deliveryFormOpen && (
-                        <form
-                          onSubmit={handleSaveDelivery}
-                          className="space-y-2.5 border-t border-white/10 p-3.5"
+                        <button
+                          type="button"
+                          disabled={togglingReceived}
+                          onClick={handleToggleReceived}
+                          className={`shrink-0 rounded-xl px-2.5 py-1.5 text-[11px] font-bold ${
+                            incoming.giftReceived
+                              ? 'bg-emerald-500/20 text-emerald-300'
+                              : 'bg-festive-pine text-white'
+                          }`}
                         >
-                          <div className="grid grid-cols-2 gap-2">
-                            <select
-                              value={deliveryStatus}
-                              onChange={(e) => setDeliveryStatus(e.target.value as DeliveryStatus)}
-                              className="rounded-xl border border-white/15 bg-winter-900 px-2.5 py-2 text-xs text-white"
-                            >
-                              <option value="PREPARING">{t('group.deliveryStatus.PREPARING')}</option>
-                              <option value="SHIPPED">{t('group.deliveryStatus.SHIPPED')}</option>
-                              <option value="READY_FOR_PICKUP">
-                                {t('group.deliveryStatus.READY_FOR_PICKUP')}
-                              </option>
-                            </select>
-                            <select
-                              value={deliveryCarrier}
-                              onChange={(e) => setDeliveryCarrier(e.target.value)}
-                              className="rounded-xl border border-white/15 bg-winter-900 px-2.5 py-2 text-xs text-white"
-                            >
-                              {DELIVERY_PROVIDERS.map((p) => (
-                                <option key={p} value={p}>
-                                  {localizeDeliveryProvider(p, i18n.language)}
-                                </option>
-                              ))}
-                            </select>
-                          </div>
-                          <input
-                            type="text"
-                            value={trackingCode}
-                            onChange={(e) => setTrackingCode(e.target.value)}
-                            placeholder={t('group.recipient.trackingPlaceholder')}
-                            className="w-full rounded-xl border border-white/15 bg-winter-900 px-3 py-2 text-xs text-white"
-                          />
-                          <input
-                            type="text"
-                            value={deliveryNote}
-                            onChange={(e) => setDeliveryNote(e.target.value)}
-                            placeholder={t('group.recipient.deliveryNotePlaceholder')}
-                            className="w-full rounded-xl border border-white/15 bg-winter-900 px-3 py-2 text-xs text-white"
-                          />
-                          <button
-                            type="submit"
-                            disabled={savingDelivery}
-                            className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-sky-500 py-2 text-xs font-extrabold text-winter-950"
-                          >
-                            {savingDelivery && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                            <span>
-                              {deliverySaved
-                                ? t('group.recipient.deliverySent')
-                                : t('group.recipient.updateDelivery')}
-                            </span>
-                          </button>
-                        </form>
-                      )}
-                    </div>
-                  )}
-
-                  {/* Incoming Gift Status Card */}
-                  {incoming && (
-                    <div className="flex items-center justify-between gap-2 rounded-2xl border border-white/10 bg-winter-950/55 px-3.5 py-2.5">
-                      <div className="flex items-center gap-2 text-xs">
-                        <Package className="h-4 w-4 text-festive-gold" />
-                        <span className="text-slate-200">
                           {incoming.giftReceived
-                            ? t('group.incomingReceived')
-                            : incoming.deliveryStatus !== 'NONE'
-                              ? t(`group.deliveryStatus.${incoming.deliveryStatus}`)
-                              : incoming.giftBought
-                                ? t('group.incomingBought')
-                                : t('group.incomingChoosing')}
-                        </span>
+                            ? '✓'
+                            : t('group.markReceived')}
+                        </button>
                       </div>
-                      <button
-                        type="button"
-                        disabled={togglingReceived}
-                        onClick={handleToggleReceived}
-                        className={`shrink-0 rounded-xl px-2.5 py-1.5 text-[11px] font-bold ${
-                          incoming.giftReceived
-                            ? 'bg-emerald-500/20 text-emerald-300'
-                            : 'bg-festive-pine text-white'
-                        }`}
-                      >
-                        {incoming.giftReceived
-                          ? '✓'
-                          : t('group.markReceived')}
-                      </button>
-                    </div>
-                  )}
-                </div>
-              ) : null}
+                    )}
+                  </div>
+                ) : null}
+              </div>
             </div>
 
             {/* Subtle Leave Group action for non-organizer (before reveal; auto-heals pairs if DRAWN!) */}

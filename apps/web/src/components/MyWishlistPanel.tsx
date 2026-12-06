@@ -331,7 +331,7 @@ export function MyWishlistPanel({
       {error && (
         <div
           role="alert"
-          className="rounded-xl border border-festive-red/40 bg-festive-red/15 px-3 py-2 text-xs text-rose-200"
+          className="rounded-xl border border-rose-200/45 bg-black/45 px-3 py-2 text-xs text-rose-100 backdrop-blur-sm"
         >
           {error}
         </div>
@@ -339,7 +339,7 @@ export function MyWishlistPanel({
 
       {/* Top Row: Budget + AI Shortcut */}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-[11px] font-semibold text-festive-gold">
+        <span className="rounded-lg border border-amber-200/25 bg-black/25 px-2.5 py-1 text-[11px] font-bold text-amber-200">
           {t('wishlist.budgetLabel', { budget: formattedBudget })}
         </span>
 
@@ -351,7 +351,7 @@ export function MyWishlistPanel({
                 triggerHaptic('selection');
                 onOpenAiTab();
               }}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-festive-gold/35 bg-festive-gold/10 px-2.5 py-1.5 text-[11px] font-bold text-festive-gold transition hover:bg-festive-gold/20"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-amber-200/45 bg-black/30 px-2.5 py-1.5 text-[11px] font-bold text-amber-200 backdrop-blur-sm transition hover:bg-black/45"
             >
               <Bot className="h-3.5 w-3.5" />
               <span>{t('wishlist.fillWithAi', { defaultValue: 'Собрать с ИИ' })}</span>
@@ -360,7 +360,7 @@ export function MyWishlistPanel({
           <button
             type="button"
             onClick={() => setAddFormOpen((v) => !v)}
-            className="inline-flex items-center gap-1 rounded-xl bg-festive-red px-2.5 py-1.5 text-[11px] font-bold text-white transition hover:brightness-110"
+            className="inline-flex items-center gap-1 rounded-xl border border-emerald-300/35 bg-emerald-600 px-2.5 py-1.5 text-[11px] font-bold text-white shadow-sm shadow-black/25 transition hover:bg-emerald-500"
           >
             {addFormOpen ? <X className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
             <span>{t('wishlist.addShort', { defaultValue: 'Добавить' })}</span>
@@ -372,24 +372,24 @@ export function MyWishlistPanel({
       {addFormOpen && (
         <form
           onSubmit={handleAddItem}
-          className="space-y-2.5 rounded-2xl border border-festive-gold/25 bg-winter-950/75 p-3.5"
+          className="space-y-2.5 rounded-2xl border border-amber-200/25 bg-black/30 p-3.5 backdrop-blur-sm"
         >
           <div className="flex gap-1.5">
             <div className="relative flex-1">
-              <Link2 className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-500" />
+              <Link2 className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-amber-100/50" />
               <input
                 type="url"
                 value={itemUrl}
                 onChange={(e) => setItemUrl(e.target.value)}
                 placeholder={t('wishlist.urlPlaceholder')}
-                className="w-full rounded-xl border border-white/15 bg-winter-900 pl-8 pr-2.5 py-2 text-xs text-white placeholder:text-slate-500 focus:border-festive-gold focus:outline-none"
+                className="w-full rounded-xl border border-amber-200/20 bg-black/35 pl-8 pr-2.5 py-2 text-xs text-amber-50 placeholder:text-amber-100/45 focus:border-festive-gold focus:outline-none"
               />
             </div>
             <button
               type="button"
               disabled={parsingUrl || !itemUrl.trim()}
               onClick={handleParseUrl}
-              className="shrink-0 rounded-xl border border-festive-gold/35 bg-festive-gold/15 px-3 py-2 text-[11px] font-bold text-festive-gold disabled:opacity-45"
+              className="shrink-0 rounded-xl border border-amber-200/40 bg-festive-gold/20 px-3 py-2 text-[11px] font-bold text-amber-100 transition hover:bg-festive-gold/30 disabled:opacity-45"
             >
               {parsingUrl ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : t('wishlist.parseButton')}
             </button>
@@ -409,7 +409,7 @@ export function MyWishlistPanel({
               value={itemTitle}
               onChange={(e) => setItemTitle(e.target.value)}
               placeholder={t('wishlist.titlePlaceholder')}
-              className="col-span-2 rounded-xl border border-white/15 bg-winter-900 px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:border-festive-gold focus:outline-none"
+              className="col-span-2 rounded-xl border border-amber-200/20 bg-black/35 px-3 py-2 text-xs text-amber-50 placeholder:text-amber-100/45 focus:border-festive-gold focus:outline-none"
             />
             <input
               type="number"
@@ -418,7 +418,7 @@ export function MyWishlistPanel({
               value={itemPrice}
               onChange={(e) => setItemPrice(e.target.value)}
               placeholder={t('wishlist.pricePlaceholder', { currency })}
-              className="rounded-xl border border-white/15 bg-winter-900 px-2.5 py-2 text-xs text-white placeholder:text-slate-500 focus:border-festive-gold focus:outline-none"
+              className="rounded-xl border border-amber-200/20 bg-black/35 px-2.5 py-2 text-xs text-amber-50 placeholder:text-amber-100/45 focus:border-festive-gold focus:outline-none"
             />
           </div>
 
@@ -427,13 +427,13 @@ export function MyWishlistPanel({
             value={itemComment}
             onChange={(e) => setItemComment(e.target.value)}
             placeholder={t('wishlist.commentPlaceholder')}
-            className="w-full rounded-xl border border-white/15 bg-winter-900 px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:border-festive-gold focus:outline-none"
+            className="w-full rounded-xl border border-amber-200/20 bg-black/35 px-3 py-2 text-xs text-amber-50 placeholder:text-amber-100/45 focus:border-festive-gold focus:outline-none"
           />
 
           <button
             type="submit"
             disabled={addingItem || !itemTitle.trim()}
-            className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-festive-gold py-2 text-xs font-extrabold text-winter-950 transition hover:brightness-105 disabled:opacity-50"
+            className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-festive-gold py-2 text-xs font-extrabold text-stone-950 shadow-sm shadow-black/20 transition hover:brightness-105 disabled:opacity-50"
           >
             {addingItem ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Plus className="h-3.5 w-3.5" />}
             <span>{t('wishlist.addButton')}</span>
@@ -443,14 +443,14 @@ export function MyWishlistPanel({
 
       {/* Items List */}
       {wishlist.items.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-white/15 bg-winter-950/45 p-5 text-center space-y-2">
-          <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-2xl bg-festive-gold/15 text-festive-gold">
+        <div className="space-y-2 rounded-2xl border border-dashed border-amber-200/30 bg-black/25 p-5 text-center backdrop-blur-sm">
+          <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-2xl border border-amber-200/25 bg-festive-gold/20 text-amber-200">
             <Gift className="h-5 w-5" />
           </div>
-          <p className="text-xs font-bold text-white">
+          <p className="text-xs font-bold text-amber-50">
             {t('wishlist.emptyItemsTitle', { defaultValue: 'Ваш вишлист пока пуст' })}
           </p>
-          <p className="text-[11px] leading-relaxed text-slate-400">
+          <p className="text-[11px] leading-relaxed text-amber-100/75">
             {t('wishlist.emptyItemsDesc', {
               defaultValue:
                 'Добавьте желания вручную, вставьте ссылку или попросите ИИ-помощника собрать вишлист за вас.',
@@ -468,7 +468,7 @@ export function MyWishlistPanel({
                 <form
                   key={item.id}
                   onSubmit={handleSaveEditItem}
-                  className="space-y-2 rounded-2xl border border-festive-gold/40 bg-winter-950/85 p-3"
+                  className="space-y-2 rounded-2xl border border-amber-200/40 bg-black/40 p-3 backdrop-blur-sm"
                 >
                   <div className="grid grid-cols-3 gap-2">
                     <input
@@ -476,7 +476,7 @@ export function MyWishlistPanel({
                       required
                       value={editTitle}
                       onChange={(e) => setEditTitle(e.target.value)}
-                      className="col-span-2 rounded-xl border border-white/15 bg-winter-900 px-2.5 py-1.5 text-xs text-white focus:border-festive-gold focus:outline-none"
+                      className="col-span-2 rounded-xl border border-amber-200/20 bg-black/40 px-2.5 py-1.5 text-xs text-amber-50 focus:border-festive-gold focus:outline-none"
                     />
                     <input
                       type="number"
@@ -484,7 +484,7 @@ export function MyWishlistPanel({
                       value={editPrice}
                       onChange={(e) => setEditPrice(e.target.value)}
                       placeholder={currency}
-                      className="rounded-xl border border-white/15 bg-winter-900 px-2.5 py-1.5 text-xs text-white focus:border-festive-gold focus:outline-none"
+                      className="rounded-xl border border-amber-200/20 bg-black/40 px-2.5 py-1.5 text-xs text-amber-50 placeholder:text-amber-100/45 focus:border-festive-gold focus:outline-none"
                     />
                   </div>
                   <input
@@ -492,20 +492,20 @@ export function MyWishlistPanel({
                     value={editComment}
                     onChange={(e) => setEditComment(e.target.value)}
                     placeholder={t('wishlist.commentPlaceholder')}
-                    className="w-full rounded-xl border border-white/15 bg-winter-900 px-2.5 py-1.5 text-xs text-white focus:border-festive-gold focus:outline-none"
+                    className="w-full rounded-xl border border-amber-200/20 bg-black/40 px-2.5 py-1.5 text-xs text-amber-50 placeholder:text-amber-100/45 focus:border-festive-gold focus:outline-none"
                   />
                   <div className="flex justify-end gap-1.5">
                     <button
                       type="button"
                       onClick={() => setEditingItemId(null)}
-                      className="rounded-lg border border-white/15 px-2.5 py-1 text-[11px] text-slate-300"
+                      className="rounded-lg border border-white/20 bg-black/25 px-2.5 py-1 text-[11px] text-amber-100/85 hover:bg-black/40"
                     >
                       {t('profile.cancel')}
                     </button>
                     <button
                       type="submit"
                       disabled={savingEditItem}
-                      className="rounded-lg bg-festive-gold px-3 py-1 text-[11px] font-bold text-winter-950"
+                      className="rounded-lg bg-festive-gold px-3 py-1 text-[11px] font-bold text-stone-950"
                     >
                       {t('profile.save')}
                     </button>
@@ -517,30 +517,30 @@ export function MyWishlistPanel({
             return (
               <div
                 key={item.id}
-                className="flex items-start gap-3 rounded-2xl border border-white/10 bg-winter-950/60 p-3"
+                className="flex items-start gap-3 rounded-2xl border border-amber-200/20 bg-black/25 p-3 backdrop-blur-sm"
               >
                 {showThumb ? (
                   <img
                     src={item.imageUrl!}
                     alt={item.title}
                     onError={() => setBrokenImages((prev) => ({ ...prev, [item.id]: true }))}
-                    className="h-12 w-12 shrink-0 rounded-xl object-cover border border-white/10"
+                    className="h-12 w-12 shrink-0 rounded-xl border border-amber-200/20 object-cover"
                   />
                 ) : (
-                  <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-festive-gold/10 text-festive-gold">
+                  <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-amber-200/20 bg-festive-gold/15 text-amber-200">
                     <Gift className="h-5 w-5" />
                   </div>
                 )}
 
                 <div className="min-w-0 flex-1">
                   <div className="flex items-start justify-between gap-2">
-                    <p className="text-xs font-bold text-white leading-snug">{item.title}</p>
+                    <p className="text-xs font-bold leading-snug text-amber-50">{item.title}</p>
                     <div className="flex shrink-0 items-center gap-1">
                       <button
                         type="button"
                         onClick={() => startEditItem(item)}
                         aria-label={t('wishlist.editItem', { defaultValue: 'Редактировать' })}
-                        className="rounded-lg p-1 text-slate-400 hover:bg-white/10 hover:text-white"
+                        className="rounded-lg p-1 text-amber-100/70 hover:bg-white/10 hover:text-white"
                       >
                         <Pencil className="h-3.5 w-3.5" />
                       </button>
@@ -548,7 +548,7 @@ export function MyWishlistPanel({
                         type="button"
                         onClick={() => setItemToDelete(item)}
                         aria-label={t('wishlist.deleteItemConfirm')}
-                        className="rounded-lg p-1 text-slate-400 hover:bg-festive-red/20 hover:text-rose-300"
+                        className="rounded-lg p-1 text-amber-100/70 hover:bg-black/40 hover:text-rose-200"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
@@ -557,17 +557,17 @@ export function MyWishlistPanel({
 
                   <div className="mt-1 flex flex-wrap items-center gap-1.5">
                     {item.price !== null && (
-                      <span className="rounded-md bg-white/10 px-1.5 py-0.5 text-[10px] font-semibold text-amber-200">
+                      <span className="rounded-md border border-amber-200/20 bg-black/35 px-1.5 py-0.5 text-[10px] font-semibold text-amber-200">
                         {formatMoney(item.price, item.currency, i18n.language)}
                       </span>
                     )}
                     {item.fitsBudget === true && (
-                      <span className="rounded-md bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300">
+                      <span className="rounded-md border border-emerald-300/25 bg-emerald-500/25 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-200">
                         ✓ {t('wishlist.fitsBudget')}
                       </span>
                     )}
                     {item.fitsBudget === false && (
-                      <span className="rounded-md bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300">
+                      <span className="rounded-md border border-amber-300/25 bg-amber-400/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-200">
                         {t('wishlist.overBudget')}
                       </span>
                     )}
@@ -575,7 +575,7 @@ export function MyWishlistPanel({
                       <button
                         type="button"
                         onClick={() => openExternalLink(item.url!)}
-                        className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-sky-300 hover:underline"
+                        className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-amber-200 hover:text-white hover:underline"
                       >
                         <span>{t('wishlist.openLink')}</span>
                         <ExternalLink className="h-2.5 w-2.5" />
@@ -584,7 +584,7 @@ export function MyWishlistPanel({
                   </div>
 
                   {item.comment && (
-                    <p className="mt-1 text-[11px] text-slate-400">{item.comment}</p>
+                    <p className="mt-1 text-[11px] text-amber-100/75">{item.comment}</p>
                   )}
                 </div>
               </div>
@@ -596,10 +596,10 @@ export function MyWishlistPanel({
       {/* Main Wishlist Profile: Sizes + Interests/Hobbies (directly in main wishlist!) */}
       <form
         onSubmit={handleSaveMeta}
-        className="space-y-3 rounded-2xl border border-festive-gold/20 bg-winter-950/60 p-3.5"
+        className="space-y-3 rounded-2xl border border-amber-200/25 bg-black/25 p-3.5 backdrop-blur-sm"
       >
-        <div className="flex items-center gap-2 text-xs font-extrabold text-festive-gold">
-          <Sparkles className="h-3.5 w-3.5" />
+        <div className="flex items-center gap-2 text-xs font-extrabold text-amber-200">
+          <Sparkles className="h-3.5 w-3.5 text-festive-gold" />
           <span>
             {t('wishlist.interestsAndSizesTitle', {
               defaultValue: 'Интересы, хобби и размеры',
@@ -610,7 +610,7 @@ export function MyWishlistPanel({
         <div>
           <label
             htmlFor={`${idPrefix}-notes`}
-            className="mb-1 block text-[11px] font-medium text-slate-300"
+            className="mb-1 block text-[11px] font-medium text-amber-100/85"
           >
             {t('wishlist.notesLabel')}
           </label>
@@ -620,14 +620,14 @@ export function MyWishlistPanel({
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
             placeholder={t('wishlist.notesPlaceholder')}
-            className="w-full rounded-xl border border-white/15 bg-winter-900 px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:border-festive-gold focus:outline-none"
+            className="w-full rounded-xl border border-amber-200/20 bg-black/35 px-3 py-2 text-xs text-amber-50 placeholder:text-amber-100/45 focus:border-festive-gold focus:outline-none"
           />
         </div>
 
         <div>
           <label
             htmlFor={`${idPrefix}-sizes`}
-            className="mb-1 block text-[11px] font-medium text-slate-300"
+            className="mb-1 block text-[11px] font-medium text-amber-100/85"
           >
             {t('wishlist.sizesLabel')}
           </label>
@@ -637,14 +637,14 @@ export function MyWishlistPanel({
             value={sizes}
             onChange={(e) => setSizes(e.target.value)}
             placeholder={t('wishlist.sizesPlaceholder')}
-            className="w-full rounded-xl border border-white/15 bg-winter-900 px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:border-festive-gold focus:outline-none"
+            className="w-full rounded-xl border border-amber-200/20 bg-black/35 px-3 py-2 text-xs text-amber-50 placeholder:text-amber-100/45 focus:border-festive-gold focus:outline-none"
           />
         </div>
 
         <button
           type="submit"
           disabled={savingMeta}
-          className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-festive-pine py-2 text-xs font-bold text-white transition hover:brightness-110 disabled:opacity-50"
+          className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-emerald-300/25 bg-festive-pine py-2 text-xs font-bold text-white shadow-sm shadow-black/20 transition hover:brightness-110 disabled:opacity-50"
         >
           {savingMeta ? (
             <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -660,10 +660,10 @@ export function MyWishlistPanel({
       {/* Separate Anti-Wishlist Card */}
       <form
         onSubmit={handleSaveMeta}
-        className="space-y-2.5 rounded-2xl border border-festive-red/35 bg-festive-red/[0.08] p-3.5"
+        className="space-y-2.5 rounded-2xl border border-rose-300/40 bg-black/45 p-3.5 shadow-inner shadow-black/25 backdrop-blur-sm"
       >
-        <div className="flex items-center gap-2 text-xs font-extrabold text-rose-200">
-          <Ban className="h-3.5 w-3.5 text-festive-red" />
+        <div className="flex items-center gap-2 text-xs font-extrabold text-rose-100">
+          <Ban className="h-3.5 w-3.5 text-rose-400" />
           <span>
             {t('wishlist.antiWishlistTitle', {
               defaultValue: 'Анти-вишлист',
@@ -674,7 +674,7 @@ export function MyWishlistPanel({
         <div>
           <label
             htmlFor={`${idPrefix}-anti`}
-            className="mb-1 block text-[11px] font-medium text-rose-100/80"
+            className="mb-1 block text-[11px] font-medium text-rose-100/85"
           >
             {t('wishlist.antiWishlistLabel')}
           </label>
@@ -684,14 +684,14 @@ export function MyWishlistPanel({
             value={antiWishlist}
             onChange={(e) => setAntiWishlist(e.target.value)}
             placeholder={t('wishlist.antiWishlistPlaceholder')}
-            className="w-full rounded-xl border border-festive-red/30 bg-winter-950/85 px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:border-festive-red focus:outline-none"
+            className="w-full rounded-xl border border-rose-300/30 bg-black/45 px-3 py-2 text-xs text-white placeholder:text-rose-100/45 focus:border-rose-300 focus:outline-none"
           />
         </div>
 
         <button
           type="submit"
           disabled={savingMeta}
-          className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-festive-red/40 bg-festive-red/20 py-2 text-xs font-bold text-rose-100 transition hover:bg-festive-red/30 disabled:opacity-50"
+          className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-rose-300/40 bg-rose-500/25 py-2 text-xs font-bold text-rose-50 transition hover:bg-rose-500/35 disabled:opacity-50"
         >
           {savingMeta ? (
             <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -710,23 +710,27 @@ export function MyWishlistPanel({
 
       {/* Collapsible Anonymous PVZ Delivery */}
       {allowAnonymousDelivery && (
-        <div className="rounded-2xl border border-white/10 bg-winter-950/50 overflow-hidden">
+        <div className="overflow-hidden rounded-2xl border border-amber-200/20 bg-black/25 backdrop-blur-sm">
           <button
             type="button"
             onClick={() => setDetailsOpen((v) => !v)}
-            className="flex w-full items-center justify-between px-3.5 py-2.5 text-xs font-bold text-slate-200 hover:bg-white/5"
+            className="flex w-full items-center justify-between px-3.5 py-2.5 text-xs font-bold text-amber-50 hover:bg-white/5"
           >
             <span className="flex items-center gap-2">
               <MapPin className="h-3.5 w-3.5 text-festive-gold" />
               <span>{t('wishlist.deliveryToggle')}</span>
             </span>
-            {detailsOpen ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+            {detailsOpen ? (
+              <ChevronUp className="h-4 w-4 text-amber-200/80" />
+            ) : (
+              <ChevronDown className="h-4 w-4 text-amber-200/80" />
+            )}
           </button>
 
           {detailsOpen && (
-            <form onSubmit={handleSaveMeta} className="space-y-3 border-t border-white/10 p-3.5">
-              <div className="space-y-2.5 rounded-xl border border-white/10 bg-winter-900/60 p-3">
-                <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-200">
+            <form onSubmit={handleSaveMeta} className="space-y-3 border-t border-amber-200/15 p-3.5">
+              <div className="space-y-2.5 rounded-xl border border-amber-200/15 bg-black/25 p-3">
+                <label className="flex cursor-pointer items-center gap-2 text-xs text-amber-50">
                   <input
                     type="checkbox"
                     checked={needsDelivery}
@@ -744,15 +748,15 @@ export function MyWishlistPanel({
                         value={deliveryCity}
                         onChange={(e) => setDeliveryCity(e.target.value)}
                         placeholder={t('wishlist.cityPlaceholder')}
-                        className="rounded-xl border border-white/15 bg-winter-950 px-2.5 py-2 text-xs text-white placeholder:text-slate-500 focus:border-festive-gold focus:outline-none"
+                        className="rounded-xl border border-amber-200/20 bg-black/35 px-2.5 py-2 text-xs text-amber-50 placeholder:text-amber-100/45 focus:border-festive-gold focus:outline-none"
                       />
                       <select
                         value={deliveryProvider}
                         onChange={(e) => setDeliveryProvider(e.target.value)}
-                        className="rounded-xl border border-white/15 bg-winter-950 px-2.5 py-2 text-xs text-white focus:border-festive-gold focus:outline-none"
+                        className="rounded-xl border border-amber-200/20 bg-black/35 px-2.5 py-2 text-xs text-amber-50 focus:border-festive-gold focus:outline-none"
                       >
                         {DELIVERY_PROVIDERS.map((p) => (
-                          <option key={p} value={p}>
+                          <option key={p} value={p} className="bg-stone-900 text-amber-50">
                             {localizeDeliveryProvider(p, i18n.language)}
                           </option>
                         ))}
@@ -763,14 +767,14 @@ export function MyWishlistPanel({
                       value={pickupPointAddress}
                       onChange={(e) => setPickupPointAddress(e.target.value)}
                       placeholder={t('wishlist.pickupAddressPlaceholder')}
-                      className="w-full rounded-xl border border-white/15 bg-winter-950 px-2.5 py-2 text-xs text-white placeholder:text-slate-500 focus:border-festive-gold focus:outline-none"
+                      className="w-full rounded-xl border border-amber-200/20 bg-black/35 px-2.5 py-2 text-xs text-amber-50 placeholder:text-amber-100/45 focus:border-festive-gold focus:outline-none"
                     />
                     <input
                       type="text"
                       value={pickupPointNote}
                       onChange={(e) => setPickupPointNote(e.target.value)}
                       placeholder={t('wishlist.pickupNotePlaceholder')}
-                      className="w-full rounded-xl border border-white/15 bg-winter-950 px-2.5 py-2 text-xs text-white placeholder:text-slate-500 focus:border-festive-gold focus:outline-none"
+                      className="w-full rounded-xl border border-amber-200/20 bg-black/35 px-2.5 py-2 text-xs text-amber-50 placeholder:text-amber-100/45 focus:border-festive-gold focus:outline-none"
                     />
                   </div>
                 )}
@@ -779,7 +783,7 @@ export function MyWishlistPanel({
               <button
                 type="submit"
                 disabled={savingMeta}
-                className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-festive-pine py-2 text-xs font-bold text-white transition hover:brightness-110 disabled:opacity-50"
+                className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-emerald-300/25 bg-festive-pine py-2 text-xs font-bold text-white shadow-sm shadow-black/20 transition hover:brightness-110 disabled:opacity-50"
               >
                 {savingMeta ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />

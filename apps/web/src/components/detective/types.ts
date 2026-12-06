@@ -8,6 +8,8 @@ import type {
 export interface MiniGameProgressDto {
   gameType: DetectiveMiniGameType;
   completed: boolean;
+  isUnlocked: boolean;
+  unlockAt: string | null;
   rewardText: string | null;
   alibiMemberId: string | null;
   scratched: boolean;

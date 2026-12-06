@@ -215,6 +215,29 @@ function computeGuessWindow(params: {
   return { canGuessNow: true, guessLockReason: null, nextGuessAt: null };
 }
 
+function computeMiniGameUnlock(
+  gameType: DetectiveMiniGameType,
+  drawCreatedAt: Date | null,
+  cooldownHours: number,
+  groupStatus: string,
+): { isUnlocked: boolean; unlockAt: string | null } {
+  if (groupStatus === 'OPEN' || !drawCreatedAt) {
+    return { isUnlocked: false, unlockAt: null };
+  }
+  if (groupStatus === 'REVEALED' || gameType === 'MEMORY' || cooldownHours <= 0) {
+    return { isUnlocked: true, unlockAt: null };
+  }
+
+  // Stagger unlocks gradually based on group pacing (default 48h -> Safe Lock +24h, Vibe Quiz +48h)
+  const delayHours =
+    gameType === 'SAFE_LOCK' ? Math.max(12, Math.round(cooldownHours / 2)) : cooldownHours;
+  const unlockMs = drawCreatedAt.getTime() + delayHours * HOUR_MS;
+  if (Date.now() >= unlockMs) {
+    return { isUnlocked: true, unlockAt: null };
+  }
+  return { isUnlocked: false, unlockAt: new Date(unlockMs).toISOString() };
+}
+
 export async function registerDetectiveRoutes(app: FastifyInstance): Promise<void> {
   // Get detective board state for current member (strict anonymity!)
   app.get<{ Params: { id: string } }>(
@@ -288,6 +311,8 @@ export async function registerDetectiveRoutes(app: FastifyInstance): Promise<voi
             (gameType) => ({
               gameType,
               completed: false,
+              isUnlocked: false,
+              unlockAt: null,
               rewardText: null,
               alibiMemberId: null,
               scratched: false,
@@ -466,9 +491,17 @@ export async function registerDetectiveRoutes(app: FastifyInstance): Promise<voi
       const miniGames = (['MEMORY', 'SAFE_LOCK', 'VIBE_QUIZ'] as DetectiveMiniGameType[]).map(
         (gameType) => {
           const p = progressByType.get(gameType);
+          const unlock = computeMiniGameUnlock(
+            gameType,
+            receivedAssignment?.createdAt ?? null,
+            group.guessCooldownHours,
+            group.status,
+          );
           return {
             gameType,
             completed: Boolean(p?.completed),
+            isUnlocked: Boolean(p?.completed) || unlock.isUnlocked,
+            unlockAt: p?.completed ? null : unlock.unlockAt,
             rewardText: p?.rewardText ?? null,
             alibiMemberId: p?.alibiMemberId ?? null,
             scratched: Boolean(p?.scratched),
@@ -893,6 +926,20 @@ export async function registerDetectiveRoutes(app: FastifyInstance): Promise<voi
         throw new AppError(400, 'NOT_DRAWN', 'Assignment not found');
       }
 
+      const unlock = computeMiniGameUnlock(
+        gameType,
+        receivedAssignment.createdAt,
+        myMember.group.guessCooldownHours,
+        myMember.group.status,
+      );
+      if (!unlock.isUnlocked) {
+        throw new AppError(
+          400,
+          'VALIDATION_ERROR',
+          'Эта мини-игра скоро откроется — подожди немного!',
+        );
+      }
+
       // Idempotent: if already completed, return the exact same reward without regenerating
       const existing = receivedAssignment.miniGameProgresses.find(
         (p) => p.gameType === gameType && p.completed,
@@ -1074,7 +1121,7 @@ export async function registerDetectiveRoutes(app: FastifyInstance): Promise<voi
 
       const myMember = await prisma.groupMember.findUnique({
         where: { groupId_userId: { groupId, userId } },
-        include: { group: { select: { status: true } } },
+        include: { group: { select: { status: true, guessCooldownHours: true } } },
       });
       if (!myMember) {
         throw new AppError(403, 'FORBIDDEN', 'You are not a member of this group');
@@ -1089,6 +1136,20 @@ export async function registerDetectiveRoutes(app: FastifyInstance): Promise<voi
       });
       if (!receivedAssignment) {
         throw new AppError(400, 'NOT_DRAWN', 'Assignment not found');
+      }
+
+      const unlock = computeMiniGameUnlock(
+        'VIBE_QUIZ',
+        receivedAssignment.createdAt,
+        myMember.group.guessCooldownHours,
+        myMember.group.status,
+      );
+      if (!unlock.isUnlocked) {
+        throw new AppError(
+          400,
+          'VALIDATION_ERROR',
+          'Эта мини-игра скоро откроется — подожди немного!',
+        );
       }
 
       const santaAnswers = parseVibeAnswers(receivedAssignment.vibeProfile?.santaAnswers);

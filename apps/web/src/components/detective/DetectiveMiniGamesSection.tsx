@@ -68,6 +68,23 @@ export function DetectiveMiniGamesSection({
   const safeProgress = miniGames.find((g) => g.gameType === 'SAFE_LOCK');
   const vibeProgress = miniGames.find((g) => g.gameType === 'VIBE_QUIZ');
 
+  const formatUnlockCountdown = (iso: string | null | undefined): string => {
+    if (!iso) return '';
+    const diffMs = Math.max(0, new Date(iso).getTime() - Date.now());
+    const totalMins = Math.ceil(diffMs / 60_000);
+    const days = Math.floor(totalMins / (60 * 24));
+    const hours = Math.floor((totalMins % (60 * 24)) / 60);
+    const mins = totalMins % 60;
+    if (days > 0) return `${days} дн. ${hours} ч.`;
+    if (hours > 0) return `${hours} ч.`;
+    return `${Math.max(1, mins)} мин.`;
+  };
+
+  const safeUnlocked = Boolean(safeProgress?.isUnlocked || safeProgress?.completed);
+  const safeCountdown = formatUnlockCountdown(safeProgress?.unlockAt);
+  const vibeUnlocked = Boolean(vibeProgress?.isUnlocked || vibeProgress?.completed);
+  const vibeCountdown = formatUnlockCountdown(vibeProgress?.unlockAt);
+
   const completedCount = miniGames.filter((g) => g.completed).length;
   const canWriteToSanta = completedCount > 0;
 
@@ -190,14 +207,17 @@ export function DetectiveMiniGamesSection({
           {/* 2. Safe Lock Mastermind */}
           <button
             type="button"
+            disabled={!safeUnlocked}
             onClick={() => {
               triggerHaptic('selection');
               setSafeOpen(true);
             }}
-            className={`flex items-center justify-between gap-3 rounded-2xl border p-3 text-left transition active:scale-[0.98] sm:flex-col sm:items-start ${
+            className={`flex items-center justify-between gap-3 rounded-2xl border p-3 text-left transition sm:flex-col sm:items-start ${
               safeProgress?.completed
                 ? 'border-emerald-400/35 bg-emerald-500/10'
-                : 'border-white/12 bg-winter-950/65 hover:border-festive-gold/50'
+                : safeUnlocked
+                  ? 'border-white/12 bg-winter-950/65 hover:border-festive-gold/50 active:scale-[0.98]'
+                  : 'border-white/10 bg-winter-950/40 opacity-65'
             }`}
           >
             <div className="flex items-center gap-2.5 sm:w-full sm:justify-between">
@@ -209,7 +229,16 @@ export function DetectiveMiniGamesSection({
                   {t('detective.safeTitle', { defaultValue: 'Взлом сейфа' })}
                 </p>
                 <p className="text-[10px] text-slate-400">
-                  {t('detective.safeRewardShort', { defaultValue: 'Награда: алиби / анти-буква' })}
+                  {safeUnlocked
+                    ? t('detective.safeRewardShort', { defaultValue: 'Награда: алиби / анти-буква' })
+                    : safeCountdown
+                      ? t('detective.miniGameComingSoonIn', {
+                          time: safeCountdown,
+                          defaultValue: `Мини-игра скоро будет доступна · через ${safeCountdown}`,
+                        })
+                      : t('detective.miniGameComingSoon', {
+                          defaultValue: 'Мини-игра скоро будет доступна',
+                        })}
                 </p>
               </div>
               {safeProgress?.completed && (
@@ -221,7 +250,16 @@ export function DetectiveMiniGamesSection({
                 {t('detective.safeTitle', { defaultValue: 'Взлом сейфа' })}
               </p>
               <p className="text-[10px] text-slate-400">
-                {t('detective.safeRewardShort', { defaultValue: 'Награда: алиби / анти-буква' })}
+                {safeUnlocked
+                  ? t('detective.safeRewardShort', { defaultValue: 'Награда: алиби / анти-буква' })
+                  : safeCountdown
+                    ? t('detective.miniGameComingSoonIn', {
+                        time: safeCountdown,
+                        defaultValue: `Мини-игра скоро будет доступна · через ${safeCountdown}`,
+                      })
+                    : t('detective.miniGameComingSoon', {
+                        defaultValue: 'Мини-игра скоро будет доступна',
+                      })}
               </p>
             </div>
             <span
@@ -230,7 +268,9 @@ export function DetectiveMiniGamesSection({
                   ? safeProgress.scratched
                     ? 'bg-emerald-500/20 text-emerald-200'
                     : 'bg-sky-400/25 text-sky-200'
-                  : 'bg-festive-gold text-winter-950'
+                  : safeUnlocked
+                    ? 'bg-festive-gold text-winter-950'
+                    : 'bg-white/10 text-slate-400'
               }`}
             >
               {safeProgress?.completed ? (
@@ -245,11 +285,13 @@ export function DetectiveMiniGamesSection({
                     <span>{t('detective.scratchBadge', { defaultValue: 'Сотри!' })}</span>
                   </>
                 )
-              ) : (
+              ) : safeUnlocked ? (
                 <>
                   <Play className="h-3 w-3" />
                   <span>{t('detective.playBtn', { defaultValue: 'Играть' })}</span>
                 </>
+              ) : (
+                <span>🔒 {t('detective.waitingShort', { defaultValue: 'Скоро' })}</span>
               )}
             </span>
           </button>
@@ -257,7 +299,7 @@ export function DetectiveMiniGamesSection({
           {/* 3. Santa Vibe Quiz */}
           <button
             type="button"
-            disabled={!vibe.santaVibeReady || Boolean(vibeProgress?.completed)}
+            disabled={!vibeUnlocked || !vibe.santaVibeReady || Boolean(vibeProgress?.completed)}
             onClick={() => {
               triggerHaptic('selection');
               setVibeModalMode('guess');
@@ -265,7 +307,7 @@ export function DetectiveMiniGamesSection({
             className={`flex items-center justify-between gap-3 rounded-2xl border p-3 text-left transition sm:flex-col sm:items-start ${
               vibeProgress?.completed
                 ? 'border-emerald-400/35 bg-emerald-500/10'
-                : vibe.santaVibeReady
+                : vibeUnlocked && vibe.santaVibeReady
                   ? 'border-white/12 bg-winter-950/65 hover:border-festive-gold/50 active:scale-[0.98]'
                   : 'border-white/10 bg-winter-950/40 opacity-65'
             }`}
@@ -279,9 +321,18 @@ export function DetectiveMiniGamesSection({
                   {t('detective.vibeTitle', { defaultValue: 'Вайб-тест Санты' })}
                 </p>
                 <p className="text-[10px] text-slate-400">
-                  {vibe.santaVibeReady
-                    ? t('detective.vibeRewardShort', { defaultValue: 'Угадай 5 привычек Санты' })
-                    : t('detective.vibeWaitingSanta', { defaultValue: 'Ждём ответы твоего Санты' })}
+                  {!vibeUnlocked
+                    ? vibeCountdown
+                      ? t('detective.miniGameComingSoonIn', {
+                          time: vibeCountdown,
+                          defaultValue: `Мини-игра скоро будет доступна · через ${vibeCountdown}`,
+                        })
+                      : t('detective.miniGameComingSoon', {
+                          defaultValue: 'Мини-игра скоро будет доступна',
+                        })
+                    : vibe.santaVibeReady
+                      ? t('detective.vibeRewardShort', { defaultValue: 'Угадай 5 привычек Санты' })
+                      : t('detective.vibeWaitingSanta', { defaultValue: 'Ждём ответы твоего Санты' })}
                 </p>
               </div>
               {vibeProgress?.completed && (
@@ -293,16 +344,25 @@ export function DetectiveMiniGamesSection({
                 {t('detective.vibeTitle', { defaultValue: 'Вайб-тест Санты' })}
               </p>
               <p className="text-[10px] text-slate-400">
-                {vibe.santaVibeReady
-                  ? t('detective.vibeRewardShort', { defaultValue: 'Угадай 5 привычек Санты' })
-                  : t('detective.vibeWaitingSanta', { defaultValue: 'Ждём ответы твоего Санты' })}
+                {!vibeUnlocked
+                  ? vibeCountdown
+                    ? t('detective.miniGameComingSoonIn', {
+                        time: vibeCountdown,
+                        defaultValue: `Мини-игра скоро будет доступна · через ${vibeCountdown}`,
+                      })
+                    : t('detective.miniGameComingSoon', {
+                        defaultValue: 'Мини-игра скоро будет доступна',
+                      })
+                  : vibe.santaVibeReady
+                    ? t('detective.vibeRewardShort', { defaultValue: 'Угадай 5 привычек Санты' })
+                    : t('detective.vibeWaitingSanta', { defaultValue: 'Ждём ответы твоего Санты' })}
               </p>
             </div>
             <span
               className={`inline-flex shrink-0 items-center gap-1 rounded-xl px-2.5 py-1 text-[10px] font-extrabold ${
                 vibeProgress?.completed
                   ? 'bg-emerald-500/20 text-emerald-200'
-                  : vibe.santaVibeReady
+                  : vibeUnlocked && vibe.santaVibeReady
                     ? 'bg-festive-gold text-winter-950'
                     : 'bg-white/10 text-slate-400'
               }`}
@@ -312,13 +372,13 @@ export function DetectiveMiniGamesSection({
                   <CheckCircle2 className="h-3 w-3" />
                   <span>{vibe.matchCount ?? 0}/5</span>
                 </>
-              ) : vibe.santaVibeReady ? (
+              ) : vibeUnlocked && vibe.santaVibeReady ? (
                 <>
                   <Play className="h-3 w-3" />
                   <span>{t('detective.playBtn', { defaultValue: 'Играть' })}</span>
                 </>
               ) : (
-                <span>{t('detective.waitingShort', { defaultValue: 'Скоро' })}</span>
+                <span>🔒 {t('detective.waitingShort', { defaultValue: 'Скоро' })}</span>
               )}
             </span>
           </button>

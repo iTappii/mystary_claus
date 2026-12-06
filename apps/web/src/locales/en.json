@@ -564,6 +564,8 @@
     "writeSantaLockedDesc": "Win at least one mini-game above to unlock messaging your Secret Santa.",
     "writeSantaPlaceholder": "E.g. do we see each other often during the week?",
     "writeSantaSent": "Sent to your Secret Santa in chat!",
-    "openSantaChatBtn": "Open chat with Secret Santa"
+    "openSantaChatBtn": "Open chat with Secret Santa",
+    "miniGameComingSoon": "Mini-game will be available soon",
+    "miniGameComingSoonIn": "Available soon · in {{time}}"
   }
 }

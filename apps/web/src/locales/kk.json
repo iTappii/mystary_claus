@@ -564,6 +564,8 @@
     "writeSantaLockedDesc": "Құпия Сантаңа тікелей сұрақ қою үшін жоғарыдағы кемінде бір мини-ойында жең.",
     "writeSantaPlaceholder": "Мысалы: біз апта ішінде жиі көрісеміз бе?",
     "writeSantaSent": "Құпия Сантаңа чатқа жіберілді!",
-    "openSantaChatBtn": "Құпия Сантамен чатты ашу"
+    "openSantaChatBtn": "Құпия Сантамен чатты ашу",
+    "miniGameComingSoon": "Мини-ойын жақында қолжетімді болады",
+    "miniGameComingSoonIn": "Жақында қолжетімді · {{time}} кейін"
   }
 }

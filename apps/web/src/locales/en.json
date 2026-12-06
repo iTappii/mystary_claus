@@ -585,7 +585,7 @@
     "title": "Draw Results",
     "rustling": "🎅 Santa is pulling a name from the little sack...",
     "pulling": "✨ Your recipient's scroll is unrolling...",
-    "openRecipientBtn": "Open recipient's wishlist",
+    "openRecipientBtn": "Accept Santa's mission",
     "replayTitle": "Replay scroll animation"
   }
 }

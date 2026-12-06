@@ -526,7 +526,7 @@ export function DrawCeremonyModal({
               >
                 <span>
                   {t('drawCeremony.openRecipientBtn', {
-                    defaultValue: 'Открыть вишлист получателя',
+                    defaultValue: 'Принять миссию Санты',
                   })}
                 </span>
                 <ArrowRight className="h-4 w-4" />

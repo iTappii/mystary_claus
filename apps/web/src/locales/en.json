@@ -362,7 +362,10 @@
     "saveButton": "Save wishlist & pickup point",
     "fillWithAi": "Build with AI",
     "addShort": "Add",
-    "preferencesToggle": "Sizes, anti-wishlist & delivery"
+    "preferencesToggle": "Sizes, anti-wishlist & delivery",
+    "interestsAndSizesTitle": "Interests, hobbies & sizes",
+    "antiWishlistTitle": "Anti-wishlist",
+    "saveAntiWishlist": "Save anti-wishlist"
   },
   "chat": {
     "loadError": "Could not load chat",

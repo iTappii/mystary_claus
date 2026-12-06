@@ -362,7 +362,10 @@
     "saveButton": "Вишлист пен ПВЗ-ны сақтау",
     "fillWithAi": "ЖИ-мен толтыру",
     "addShort": "Қосу",
-    "preferencesToggle": "Өлшемдер, антивишлист және жеткізу"
+    "preferencesToggle": "Өлшемдер, антивишлист және жеткізу",
+    "interestsAndSizesTitle": "Қызығушылықтар, хобби және өлшемдер",
+    "antiWishlistTitle": "Анти-вишлист",
+    "saveAntiWishlist": "Анти-вишлистті сақтау"
   },
   "chat": {
     "loadError": "Чатты жүктеу мүмкін болмады",

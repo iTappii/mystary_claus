@@ -2,6 +2,7 @@ import { FormEvent, useCallback, useEffect, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   AlertCircle,
+  Ban,
   Bot,
   CheckCircle2,
   ChevronDown,
@@ -14,6 +15,7 @@ import {
   Pencil,
   Plus,
   Save,
+  Sparkles,
   Trash2,
   X,
 } from 'lucide-react';
@@ -591,78 +593,138 @@ export function MyWishlistPanel({
         </div>
       )}
 
-      {/* Collapsible Details: Sizes, Anti-wishlist, Notes, PVZ Delivery */}
-      <div className="rounded-2xl border border-white/10 bg-winter-950/50 overflow-hidden">
-        <button
-          type="button"
-          onClick={() => setDetailsOpen((v) => !v)}
-          className="flex w-full items-center justify-between px-3.5 py-2.5 text-xs font-bold text-slate-200 hover:bg-white/5"
-        >
-          <span className="flex items-center gap-2">
-            <MapPin className="h-3.5 w-3.5 text-festive-gold" />
-            <span>
-              {t('wishlist.preferencesToggle', {
-                defaultValue: 'Размеры, антивишлист и доставка',
-              })}
-            </span>
+      {/* Main Wishlist Profile: Sizes + Interests/Hobbies (directly in main wishlist!) */}
+      <form
+        onSubmit={handleSaveMeta}
+        className="space-y-3 rounded-2xl border border-festive-gold/20 bg-winter-950/60 p-3.5"
+      >
+        <div className="flex items-center gap-2 text-xs font-extrabold text-festive-gold">
+          <Sparkles className="h-3.5 w-3.5" />
+          <span>
+            {t('wishlist.interestsAndSizesTitle', {
+              defaultValue: 'Интересы, хобби и размеры',
+            })}
           </span>
-          {detailsOpen ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+        </div>
+
+        <div>
+          <label
+            htmlFor={`${idPrefix}-notes`}
+            className="mb-1 block text-[11px] font-medium text-slate-300"
+          >
+            {t('wishlist.notesLabel')}
+          </label>
+          <textarea
+            id={`${idPrefix}-notes`}
+            rows={2}
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+            placeholder={t('wishlist.notesPlaceholder')}
+            className="w-full rounded-xl border border-white/15 bg-winter-900 px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:border-festive-gold focus:outline-none"
+          />
+        </div>
+
+        <div>
+          <label
+            htmlFor={`${idPrefix}-sizes`}
+            className="mb-1 block text-[11px] font-medium text-slate-300"
+          >
+            {t('wishlist.sizesLabel')}
+          </label>
+          <input
+            id={`${idPrefix}-sizes`}
+            type="text"
+            value={sizes}
+            onChange={(e) => setSizes(e.target.value)}
+            placeholder={t('wishlist.sizesPlaceholder')}
+            className="w-full rounded-xl border border-white/15 bg-winter-900 px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:border-festive-gold focus:outline-none"
+          />
+        </div>
+
+        <button
+          type="submit"
+          disabled={savingMeta}
+          className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-festive-pine py-2 text-xs font-bold text-white transition hover:brightness-110 disabled:opacity-50"
+        >
+          {savingMeta ? (
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+          ) : metaSaved ? (
+            <CheckCircle2 className="h-3.5 w-3.5" />
+          ) : (
+            <Save className="h-3.5 w-3.5" />
+          )}
+          <span>{metaSaved ? t('wishlist.saved') : t('profile.save', { defaultValue: 'Сохранить' })}</span>
         </button>
+      </form>
 
-        {detailsOpen && (
-          <form onSubmit={handleSaveMeta} className="space-y-3 border-t border-white/10 p-3.5">
-            <div>
-              <label
-                htmlFor={`${idPrefix}-sizes`}
-                className="mb-1 block text-[11px] font-medium text-slate-300"
-              >
-                {t('wishlist.sizesLabel')}
-              </label>
-              <input
-                id={`${idPrefix}-sizes`}
-                type="text"
-                value={sizes}
-                onChange={(e) => setSizes(e.target.value)}
-                placeholder={t('wishlist.sizesPlaceholder')}
-                className="w-full rounded-xl border border-white/15 bg-winter-900 px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:border-festive-gold focus:outline-none"
-              />
-            </div>
+      {/* Separate Anti-Wishlist Card */}
+      <form
+        onSubmit={handleSaveMeta}
+        className="space-y-2.5 rounded-2xl border border-festive-red/35 bg-festive-red/[0.08] p-3.5"
+      >
+        <div className="flex items-center gap-2 text-xs font-extrabold text-rose-200">
+          <Ban className="h-3.5 w-3.5 text-festive-red" />
+          <span>
+            {t('wishlist.antiWishlistTitle', {
+              defaultValue: 'Анти-вишлист',
+            })}
+          </span>
+        </div>
 
-            <div>
-              <label
-                htmlFor={`${idPrefix}-anti`}
-                className="mb-1 block text-[11px] font-medium text-slate-300"
-              >
-                {t('wishlist.antiWishlistLabel')}
-              </label>
-              <input
-                id={`${idPrefix}-anti`}
-                type="text"
-                value={antiWishlist}
-                onChange={(e) => setAntiWishlist(e.target.value)}
-                placeholder={t('wishlist.antiWishlistPlaceholder')}
-                className="w-full rounded-xl border border-white/15 bg-winter-900 px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:border-festive-gold focus:outline-none"
-              />
-            </div>
+        <div>
+          <label
+            htmlFor={`${idPrefix}-anti`}
+            className="mb-1 block text-[11px] font-medium text-rose-100/80"
+          >
+            {t('wishlist.antiWishlistLabel')}
+          </label>
+          <textarea
+            id={`${idPrefix}-anti`}
+            rows={2}
+            value={antiWishlist}
+            onChange={(e) => setAntiWishlist(e.target.value)}
+            placeholder={t('wishlist.antiWishlistPlaceholder')}
+            className="w-full rounded-xl border border-festive-red/30 bg-winter-950/85 px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:border-festive-red focus:outline-none"
+          />
+        </div>
 
-            <div>
-              <label
-                htmlFor={`${idPrefix}-notes`}
-                className="mb-1 block text-[11px] font-medium text-slate-300"
-              >
-                {t('wishlist.notesLabel')}
-              </label>
-              <textarea
-                id={`${idPrefix}-notes`}
-                rows={2}
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-                placeholder={t('wishlist.notesPlaceholder')}
-                className="w-full rounded-xl border border-white/15 bg-winter-900 px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:border-festive-gold focus:outline-none"
-              />
-            </div>
+        <button
+          type="submit"
+          disabled={savingMeta}
+          className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-festive-red/40 bg-festive-red/20 py-2 text-xs font-bold text-rose-100 transition hover:bg-festive-red/30 disabled:opacity-50"
+        >
+          {savingMeta ? (
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+          ) : metaSaved ? (
+            <CheckCircle2 className="h-3.5 w-3.5 text-emerald-300" />
+          ) : (
+            <Save className="h-3.5 w-3.5" />
+          )}
+          <span>
+            {metaSaved
+              ? t('wishlist.saved')
+              : t('wishlist.saveAntiWishlist', { defaultValue: 'Сохранить анти-вишлист' })}
+          </span>
+        </button>
+      </form>
 
-            {allowAnonymousDelivery && (
+      {/* Collapsible Anonymous PVZ Delivery */}
+      {allowAnonymousDelivery && (
+        <div className="rounded-2xl border border-white/10 bg-winter-950/50 overflow-hidden">
+          <button
+            type="button"
+            onClick={() => setDetailsOpen((v) => !v)}
+            className="flex w-full items-center justify-between px-3.5 py-2.5 text-xs font-bold text-slate-200 hover:bg-white/5"
+          >
+            <span className="flex items-center gap-2">
+              <MapPin className="h-3.5 w-3.5 text-festive-gold" />
+              <span>{t('wishlist.deliveryToggle')}</span>
+            </span>
+            {detailsOpen ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+          </button>
+
+          {detailsOpen && (
+            <form onSubmit={handleSaveMeta} className="space-y-3 border-t border-white/10 p-3.5">
               <div className="space-y-2.5 rounded-xl border border-white/10 bg-winter-900/60 p-3">
                 <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-200">
                   <input
@@ -713,25 +775,25 @@ export function MyWishlistPanel({
                   </div>
                 )}
               </div>
-            )}
 
-            <button
-              type="submit"
-              disabled={savingMeta}
-              className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-festive-pine py-2 text-xs font-bold text-white transition hover:brightness-110 disabled:opacity-50"
-            >
-              {savingMeta ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : metaSaved ? (
-                <CheckCircle2 className="h-3.5 w-3.5" />
-              ) : (
-                <Save className="h-3.5 w-3.5" />
-              )}
-              <span>{metaSaved ? t('wishlist.saved') : t('wishlist.saveButton')}</span>
-            </button>
-          </form>
-        )}
-      </div>
+              <button
+                type="submit"
+                disabled={savingMeta}
+                className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-festive-pine py-2 text-xs font-bold text-white transition hover:brightness-110 disabled:opacity-50"
+              >
+                {savingMeta ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : metaSaved ? (
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                ) : (
+                  <Save className="h-3.5 w-3.5" />
+                )}
+                <span>{metaSaved ? t('wishlist.saved') : t('wishlist.saveButton')}</span>
+              </button>
+            </form>
+          )}
+        </div>
+      )}
 
       <ConfirmModal
         open={Boolean(itemToDelete)}

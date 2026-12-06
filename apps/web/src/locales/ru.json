@@ -362,7 +362,10 @@
     "saveButton": "Сохранить вишлист и ПВЗ",
     "fillWithAi": "Собрать с ИИ",
     "addShort": "Добавить",
-    "preferencesToggle": "Размеры, антивишлист и доставка"
+    "preferencesToggle": "Размеры, антивишлист и доставка",
+    "interestsAndSizesTitle": "Интересы, хобби и размеры",
+    "antiWishlistTitle": "Анти-вишлист",
+    "saveAntiWishlist": "Сохранить анти-вишлист"
   },
   "chat": {
     "loadError": "Не удалось загрузить чат",

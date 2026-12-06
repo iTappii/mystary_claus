@@ -15,12 +15,25 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import type { DetectiveClueType } from '@mystery-claus/shared/constants';
+import type {
+  DetectiveClueType,
+  DetectiveMiniGameType,
+  SuspectBoardStatus,
+  VibeChoice,
+  VibeQuestionKey,
+} from '@mystery-claus/shared/constants';
 import { apiRequest, getLocalizedErrorMessage } from '../lib/api';
 import { triggerHaptic } from '../lib/telegram';
 import { Avatar } from './Avatar';
 import { ConfirmModal } from './ConfirmModal';
 import { RevealTab } from './RevealTab';
+import { DetectiveMiniGamesSection } from './detective/DetectiveMiniGamesSection';
+import { DetectiveSuspectBoard } from './detective/DetectiveSuspectBoard';
+import type {
+  DetectiveVibeStateDto,
+  MiniGameProgressDto,
+  SuspectMarkDto,
+} from './detective/types';
 
 interface DetectiveRoundDto {
   id: string;
@@ -71,6 +84,9 @@ interface DetectiveStateDto {
   rounds: DetectiveRoundDto[];
   myGuesses: SantaGuessDto[];
   suspects: SuspectDto[];
+  miniGames: MiniGameProgressDto[];
+  vibe: DetectiveVibeStateDto;
+  suspectMarks: SuspectMarkDto[];
   organizerStats?: {
     totalMembers: number;
     solvedCount: number;
@@ -470,6 +486,92 @@ export function DetectiveRevealTab({
     }
   };
 
+  const handleCompleteSoloGame = async (gameType: 'MEMORY' | 'SAFE_LOCK') => {
+    setError(null);
+    try {
+      await apiRequest(`/api/groups/${groupId}/detective/minigames/complete`, {
+        method: 'POST',
+        body: JSON.stringify({ gameType }),
+      });
+      await loadDetective();
+    } catch (err) {
+      setError(getLocalizedErrorMessage(err, t));
+    }
+  };
+
+  const handleScratchReward = async (gameType: DetectiveMiniGameType) => {
+    try {
+      await apiRequest(`/api/groups/${groupId}/detective/minigames/scratch`, {
+        method: 'POST',
+        body: JSON.stringify({ gameType }),
+      });
+      await loadDetective();
+    } catch (err) {
+      setError(getLocalizedErrorMessage(err, t));
+    }
+  };
+
+  const handleSubmitSantaVibe = async (answers: Record<VibeQuestionKey, VibeChoice>) => {
+    setError(null);
+    try {
+      await apiRequest(`/api/groups/${groupId}/detective/vibe/santa`, {
+        method: 'POST',
+        body: JSON.stringify({ answers }),
+      });
+      await loadDetective();
+    } catch (err) {
+      setError(getLocalizedErrorMessage(err, t));
+    }
+  };
+
+  const handleSubmitVibeGuess = async (guesses: Record<VibeQuestionKey, VibeChoice>) => {
+    setError(null);
+    try {
+      await apiRequest(`/api/groups/${groupId}/detective/vibe/guess`, {
+        method: 'POST',
+        body: JSON.stringify({ guesses }),
+      });
+      await loadDetective();
+    } catch (err) {
+      setError(getLocalizedErrorMessage(err, t));
+    }
+  };
+
+  const handleUpdateSuspectMark = async (
+    suspectMemberId: string,
+    nextStatus: SuspectBoardStatus,
+    note?: string | null,
+  ) => {
+    // Optimistic update so crossing out suspects feels instant and snappy!
+    setData((prev) => {
+      if (!prev) return prev;
+      const existing = prev.suspectMarks.find((m) => m.suspectMemberId === suspectMemberId);
+      const nextNote = note === undefined ? (existing?.note ?? null) : note;
+      const updatedMarks = existing
+        ? prev.suspectMarks.map((m) =>
+            m.suspectMemberId === suspectMemberId
+              ? { ...m, status: nextStatus, note: nextNote }
+              : m,
+          )
+        : [...prev.suspectMarks, { suspectMemberId, status: nextStatus, note: nextNote }];
+      return { ...prev, suspectMarks: updatedMarks };
+    });
+
+    try {
+      await apiRequest(`/api/groups/${groupId}/detective/board/mark`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          suspectMemberId,
+          status: nextStatus,
+          ...(note !== undefined ? { note } : {}),
+        }),
+      });
+    } catch (err) {
+      setError(getLocalizedErrorMessage(err, t));
+      await loadDetective();
+    }
+  };
+
   if (loading) {
     return (
       <div className="flex items-center justify-center py-16">
@@ -482,6 +584,14 @@ export function DetectiveRevealTab({
   const boardRounds = rounds.slice(0, 4);
   const extraRounds = rounds.slice(4);
   const triedSuspectIds = new Set((data?.myGuesses ?? []).map((g) => g.guessedMemberId));
+  const alibiMemberIds = new Set(
+    (data?.miniGames ?? [])
+      .filter((g) => g.completed && g.scratched && g.alibiMemberId)
+      .map((g) => g.alibiMemberId as string),
+  );
+  const suspectMarkById = new Map(
+    (data?.suspectMarks ?? []).map((m) => [m.suspectMemberId, m]),
+  );
   const solvedSanta = data?.solvedSanta ?? null;
   const canGuess =
     status === 'DRAWN' &&
@@ -1110,6 +1220,39 @@ export function DetectiveRevealTab({
             )}
           </div>
 
+          {/* === DETECTIVE MINI-GAMES (Soft Non-Spoiling Clues + Scratch-off Frost) === */}
+          {data && (
+            <DetectiveMiniGamesSection
+              miniGames={data.miniGames ?? []}
+              vibe={
+                data.vibe ?? {
+                  mySantaSubmitted: false,
+                  mySantaAnswers: null,
+                  santaVibeReady: false,
+                  receiverGuesses: null,
+                  revealedSantaVibe: null,
+                  matchCount: null,
+                }
+              }
+              onCompleteSoloGame={handleCompleteSoloGame}
+              onScratchReward={handleScratchReward}
+              onSubmitSantaVibe={handleSubmitSantaVibe}
+              onSubmitVibeGuess={handleSubmitVibeGuess}
+            />
+          )}
+
+          {/* === PERSONAL DETECTIVE SUSPECT BOARD (Cross-out, Suspect & Notes) === */}
+          {data && (
+            <DetectiveSuspectBoard
+              suspects={data.suspects}
+              marks={data.suspectMarks ?? []}
+              failedGuessIds={triedSuspectIds}
+              alibiMemberIds={alibiMemberIds}
+              disabled={Boolean(data.hasSolved)}
+              onUpdateMark={handleUpdateSuspectMark}
+            />
+          )}
+
           {/* Your Duty as Secret Santa: Submit Clues for Published SANTA_NOTE Rounds */}
           {santaNoteRounds.length > 0 && (
             <div className="glass-card rounded-3xl p-4 space-y-3">
@@ -1508,28 +1651,59 @@ export function DetectiveRevealTab({
               <div className="grid grid-cols-2 gap-2.5">
                 {data.suspects.map((s) => {
                   const alreadyTried = triedSuspectIds.has(s.id);
+                  const hasAlibi = alibiMemberIds.has(s.id);
+                  const personalMark = suspectMarkById.get(s.id);
+                  const isRuledOutByMe = personalMark?.status === 'RULED_OUT';
+                  const isSuspectedByMe = personalMark?.status === 'SUSPECT';
                   const isSubmitting = guessingId === s.id;
                   return (
                     <button
                       key={s.id}
                       type="button"
-                      disabled={alreadyTried || Boolean(guessingId) || data.attemptsRemaining <= 0}
+                      disabled={
+                        alreadyTried ||
+                        hasAlibi ||
+                        Boolean(guessingId) ||
+                        data.attemptsRemaining <= 0
+                      }
                       onClick={() => void handleGuessSuspect(s)}
                       className={`relative flex flex-col items-center gap-2 rounded-2xl border p-3.5 text-center transition ${
-                        alreadyTried
-                          ? 'border-rose-500/25 bg-rose-950/30 opacity-55'
-                          : 'border-white/15 bg-winter-900/75 hover:border-festive-gold/60 active:scale-[0.97]'
+                        alreadyTried || hasAlibi
+                          ? 'border-rose-500/25 bg-rose-950/30 opacity-50'
+                          : isSuspectedByMe
+                            ? 'border-festive-gold/75 bg-festive-gold/10 hover:border-festive-gold active:scale-[0.97]'
+                            : isRuledOutByMe
+                              ? 'border-white/10 bg-winter-950/50 opacity-60 hover:opacity-90 active:scale-[0.97]'
+                              : 'border-white/15 bg-winter-900/75 hover:border-festive-gold/60 active:scale-[0.97]'
                       }`}
                     >
                       <Avatar avatarUrl={s.avatarUrl} name={s.displayName} size="md" />
-                      <span className="max-w-full truncate text-xs font-bold text-white">
+                      <span
+                        className={`max-w-full truncate text-xs font-bold ${
+                          alreadyTried || hasAlibi || isRuledOutByMe
+                            ? 'text-slate-400 line-through'
+                            : 'text-white'
+                        }`}
+                      >
                         {s.displayName}
                       </span>
-                      {alreadyTried && (
+                      {hasAlibi ? (
+                        <span className="rounded-md border border-sky-400/50 bg-sky-500/20 px-1.5 py-0.5 text-[9px] font-extrabold uppercase text-sky-200">
+                          {t('detective.stampAlibi', { defaultValue: 'АЛИБИ' })}
+                        </span>
+                      ) : alreadyTried ? (
                         <span className="rounded-md border border-festive-red/60 bg-festive-red/20 px-1.5 py-0.5 text-[9px] font-extrabold uppercase text-rose-200">
                           {t('detective.ruledOut', { defaultValue: 'НЕ ОН' })}
                         </span>
-                      )}
+                      ) : isSuspectedByMe ? (
+                        <span className="rounded-md border border-festive-gold/60 bg-festive-gold/20 px-1.5 py-0.5 text-[9px] font-extrabold uppercase text-festive-gold">
+                          🎯 {t('detective.stampSuspect', { defaultValue: 'ПОДОЗРЕВАЮ' })}
+                        </span>
+                      ) : isRuledOutByMe ? (
+                        <span className="rounded-md border border-white/15 bg-white/10 px-1.5 py-0.5 text-[9px] font-bold uppercase text-slate-300">
+                          {t('detective.stampRuledOut', { defaultValue: 'ВЫЧЕРКНУТ' })}
+                        </span>
+                      ) : null}
                       {isSubmitting && (
                         <Loader2 className="h-4 w-4 animate-spin text-festive-gold" />
                       )}

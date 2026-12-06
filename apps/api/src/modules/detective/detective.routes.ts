@@ -1,9 +1,18 @@
 import type { FastifyInstance } from 'fastify';
 import {
+  CompleteDetectiveMiniGameSchema,
   CreateDetectiveRoundSchema,
+  ScratchMiniGameRewardSchema,
   SubmitDetectiveClueSchema,
   SubmitSantaGuessSchema,
+  SubmitSantaVibeSchema,
+  SubmitVibeGuessSchema,
   UpdateDetectiveSettingsSchema,
+  UpdateSuspectMarkSchema,
+  VIBE_QUESTION_KEYS,
+  type DetectiveMiniGameType,
+  type VibeChoice,
+  type VibeQuestionKey,
 } from '@mystery-claus/shared';
 import { prisma } from '../../lib/prisma.js';
 import { AppError } from '../../lib/errors.js';
@@ -53,6 +62,112 @@ function computeAutoClueText(
   }
 
   return null;
+}
+
+const VOWEL_SET = new Set(
+  Array.from('аеёиоуыэюяәөүұіaeiouyАЕЁИОУЫЭЮЯӘӨҮҰІAEIOUY'),
+);
+const COMMON_CYRILLIC_LETTERS = ['А', 'Е', 'И', 'О', 'Н', 'Р', 'С', 'Т', 'К', 'Л', 'М', 'Д', 'В'];
+const COMMON_LATIN_LETTERS = ['A', 'E', 'I', 'O', 'N', 'R', 'S', 'T', 'L', 'M', 'D', 'C'];
+
+function computeMemorySoftClue(giverDisplayName: string, locale: BackendLocale): string {
+  const letters = Array.from(giverDisplayName.replace(/[^a-zA-Zа-яА-ЯёЁәіңғүұқөһӘІҢҒҮҰҚӨҺ]/g, ''));
+  const total = letters.length;
+  const isEven = total % 2 === 0;
+  let vowels = 0;
+  for (const ch of letters) {
+    if (VOWEL_SET.has(ch)) vowels += 1;
+  }
+  const consonants = total - vowels;
+
+  if (locale === 'en') {
+    const parity = isEven ? 'an even' : 'an odd';
+    const ratio =
+      consonants > vowels
+        ? 'more consonants than vowels'
+        : vowels > consonants
+          ? 'more vowels than consonants'
+          : 'an equal number of vowels and consonants';
+    return `Your Secret Santa's name has ${parity} number of letters and ${ratio}.`;
+  }
+
+  if (locale === 'kk') {
+    const parity = isEven ? 'жұп' : 'тақ';
+    const ratio =
+      consonants > vowels
+        ? 'дауыссыз дыбыстар дауыстылардан көп'
+        : vowels > consonants
+          ? 'дауысты дыбыстар дауыссыздардан көп'
+          : 'дауысты мен дауыссыз дыбыстар саны тең';
+    return `Құпия Аяз Атаңның есімінде әріптер саны ${parity}, ал ${ratio}.`;
+  }
+
+  const parity = isEven ? 'чётное' : 'нечётное';
+  const ratio =
+    consonants > vowels
+      ? 'согласных больше, чем гласных'
+      : vowels > consonants
+        ? 'гласных больше, чем согласных'
+        : 'гласных и согласных поровну';
+  return `В имени твоего Тайного Санты ${parity} число букв, а ${ratio}.`;
+}
+
+function computeSafeLockSoftReward(params: {
+  giverMemberId: string;
+  giverDisplayName: string;
+  allSuspects: Array<{ id: string; displayName: string }>;
+  alreadyEliminatedIds: Set<string>;
+  locale: BackendLocale;
+}): { rewardText: string; alibiMemberId: string | null } {
+  // Never spoil small groups: only grant an Alibi if at least 4 non-eliminated suspects remain
+  // (so after eliminating 1 innocent, at least 3 candidates are still left).
+  const remainingAll = params.allSuspects.filter((s) => !params.alreadyEliminatedIds.has(s.id));
+  const innocentPool = remainingAll.filter((s) => s.id !== params.giverMemberId);
+
+  if (remainingAll.length >= 4 && innocentPool.length >= 1) {
+    const picked = innocentPool[Math.floor(Math.random() * innocentPool.length)];
+    let rewardText: string;
+    if (params.locale === 'en') {
+      rewardText = `Official Alibi: ${picked.displayName} is definitely NOT your Secret Santa!`;
+    } else if (params.locale === 'kk') {
+      rewardText = `Ресми алиби: ${picked.displayName} — сенің Құпия Аяз Атаң ЕМЕС!`;
+    } else {
+      rewardText = `Официальное алиби: ${picked.displayName} — точно НЕ твой Тайный Санта!`;
+    }
+    return { rewardText, alibiMemberId: picked.id };
+  }
+
+  // Fallback for small groups: an "anti-letter" (one common letter NOT in Santa's name)
+  const upperName = params.giverDisplayName.toUpperCase();
+  const isCyrillic = /[А-ЯЁӘІҢҒҮҰҚӨҺ]/.test(upperName);
+  const alphabet = isCyrillic ? COMMON_CYRILLIC_LETTERS : COMMON_LATIN_LETTERS;
+  const absentLetters = alphabet.filter((ch) => !upperName.includes(ch));
+  const pickedLetter =
+    absentLetters.length > 0
+      ? absentLetters[Math.floor(Math.random() * absentLetters.length)]
+      : alphabet[0];
+
+  let rewardText: string;
+  if (params.locale === 'en') {
+    rewardText = `Your Secret Santa's name definitely does NOT contain the letter "${pickedLetter}".`;
+  } else if (params.locale === 'kk') {
+    rewardText = `Құпия Аяз Атаңның есімінде «${pickedLetter}» әрпі жоқ.`;
+  } else {
+    rewardText = `В имени твоего Тайного Санты точно НЕТ буквы «${pickedLetter}».`;
+  }
+  return { rewardText, alibiMemberId: null };
+}
+
+function parseVibeAnswers(raw: unknown): Record<VibeQuestionKey, VibeChoice> | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const record = raw as Record<string, unknown>;
+  const out = {} as Record<VibeQuestionKey, VibeChoice>;
+  for (const key of VIBE_QUESTION_KEYS) {
+    const val = record[key];
+    if (val !== 'A' && val !== 'B') return null;
+    out[key] = val;
+  }
+  return out;
 }
 
 const HOUR_MS = 60 * 60 * 1000;
@@ -169,6 +284,25 @@ export async function registerDetectiveRoutes(app: FastifyInstance): Promise<voi
           })),
           myGuesses: [],
           suspects,
+          miniGames: (['MEMORY', 'SAFE_LOCK', 'VIBE_QUIZ'] as DetectiveMiniGameType[]).map(
+            (gameType) => ({
+              gameType,
+              completed: false,
+              rewardText: null,
+              alibiMemberId: null,
+              scratched: false,
+              completedAt: null,
+            }),
+          ),
+          vibe: {
+            mySantaSubmitted: false,
+            mySantaAnswers: null,
+            santaVibeReady: false,
+            receiverGuesses: null,
+            revealedSantaVibe: null,
+            matchCount: null,
+          },
+          suspectMarks: [],
           ...(isOrganizer
             ? {
                 organizerStats: {
@@ -182,7 +316,7 @@ export async function registerDetectiveRoutes(app: FastifyInstance): Promise<voi
         };
       }
 
-      const [receivedAssignment, givenAssignment, myGuesses] = await Promise.all([
+      const [receivedAssignment, givenAssignment, myGuesses, suspectMarks] = await Promise.all([
         prisma.assignment.findUnique({
           where: { receiverMemberId: myMember.id },
           include: {
@@ -192,12 +326,15 @@ export async function registerDetectiveRoutes(app: FastifyInstance): Promise<voi
               },
             },
             detectiveClues: true,
+            miniGameProgresses: true,
+            vibeProfile: true,
           },
         }),
         prisma.assignment.findUnique({
           where: { giverMemberId: myMember.id },
           include: {
             detectiveClues: true,
+            vibeProfile: true,
           },
         }),
         prisma.santaGuess.findMany({
@@ -208,6 +345,9 @@ export async function registerDetectiveRoutes(app: FastifyInstance): Promise<voi
               include: { user: { select: { displayName: true, avatarUrl: true } } },
             },
           },
+        }),
+        prisma.detectiveSuspectMark.findMany({
+          where: { groupId, ownerMemberId: myMember.id },
         }),
       ]);
 
@@ -320,6 +460,28 @@ export async function registerDetectiveRoutes(app: FastifyInstance): Promise<voi
         };
       });
 
+      const progressByType = new Map(
+        (receivedAssignment?.miniGameProgresses ?? []).map((p) => [p.gameType, p]),
+      );
+      const miniGames = (['MEMORY', 'SAFE_LOCK', 'VIBE_QUIZ'] as DetectiveMiniGameType[]).map(
+        (gameType) => {
+          const p = progressByType.get(gameType);
+          return {
+            gameType,
+            completed: Boolean(p?.completed),
+            rewardText: p?.rewardText ?? null,
+            alibiMemberId: p?.alibiMemberId ?? null,
+            scratched: Boolean(p?.scratched),
+            completedAt: p?.completedAt ? p.completedAt.toISOString() : null,
+          };
+        },
+      );
+
+      const mySantaAnswers = parseVibeAnswers(givenAssignment?.vibeProfile?.santaAnswers);
+      const incomingSantaAnswers = parseVibeAnswers(receivedAssignment?.vibeProfile?.santaAnswers);
+      const receiverVibeGuesses = parseVibeAnswers(receivedAssignment?.vibeProfile?.receiverGuesses);
+      const vibeCompleted = Boolean(receiverVibeGuesses && incomingSantaAnswers);
+
       return {
         status: group.status,
         isOrganizer,
@@ -343,6 +505,20 @@ export async function registerDetectiveRoutes(app: FastifyInstance): Promise<voi
           createdAt: g.createdAt.toISOString(),
         })),
         suspects,
+        miniGames,
+        vibe: {
+          mySantaSubmitted: Boolean(mySantaAnswers),
+          mySantaAnswers,
+          santaVibeReady: Boolean(incomingSantaAnswers),
+          receiverGuesses: receiverVibeGuesses,
+          revealedSantaVibe: vibeCompleted ? incomingSantaAnswers : null,
+          matchCount: vibeCompleted ? (receivedAssignment?.vibeProfile?.matchCount ?? null) : null,
+        },
+        suspectMarks: suspectMarks.map((m) => ({
+          suspectMemberId: m.suspectMemberId,
+          status: m.status as 'NEUTRAL' | 'SUSPECT' | 'RULED_OUT',
+          note: m.note ?? null,
+        })),
         ...(organizerStats ? { organizerStats } : {}),
       };
     },
@@ -670,6 +846,371 @@ export async function registerDetectiveRoutes(app: FastifyInstance): Promise<voi
       });
 
       return result;
+    },
+  );
+
+  // Complete a solo detective mini-game (MEMORY or SAFE_LOCK) to earn 1 soft non-spoiling clue
+  app.post<{ Params: { id: string } }>(
+    '/api/groups/:id/detective/minigames/complete',
+    { preHandler: [requireAuth] },
+    async (request) => {
+      const userId = request.currentUser!.id;
+      const userLocale = normalizeLocale(request.currentUser!.locale);
+      const groupId = request.params.id;
+      const { gameType } = CompleteDetectiveMiniGameSchema.parse(request.body);
+
+      const myMember = await prisma.groupMember.findUnique({
+        where: { groupId_userId: { groupId, userId } },
+        include: {
+          group: {
+            include: {
+              members: {
+                include: { user: { select: { displayName: true } } },
+              },
+            },
+          },
+        },
+      });
+
+      if (!myMember) {
+        throw new AppError(403, 'FORBIDDEN', 'You are not a member of this group');
+      }
+      if (myMember.group.status === 'OPEN') {
+        throw new AppError(400, 'NOT_DRAWN', 'Mini-games unlock after the draw');
+      }
+
+      const receivedAssignment = await prisma.assignment.findUnique({
+        where: { receiverMemberId: myMember.id },
+        include: {
+          giverMember: {
+            include: { user: { select: { displayName: true } } },
+          },
+          miniGameProgresses: true,
+        },
+      });
+
+      if (!receivedAssignment) {
+        throw new AppError(400, 'NOT_DRAWN', 'Assignment not found');
+      }
+
+      // Idempotent: if already completed, return the exact same reward without regenerating
+      const existing = receivedAssignment.miniGameProgresses.find(
+        (p) => p.gameType === gameType && p.completed,
+      );
+      if (existing) {
+        return {
+          gameType,
+          completed: true,
+          rewardText: existing.rewardText,
+          alibiMemberId: existing.alibiMemberId,
+          scratched: existing.scratched,
+        };
+      }
+
+      let rewardText = '';
+      let alibiMemberId: string | null = null;
+
+      if (gameType === 'MEMORY') {
+        rewardText = computeMemorySoftClue(
+          receivedAssignment.giverMember.user.displayName,
+          userLocale,
+        );
+      } else {
+        const myGuesses = await prisma.santaGuess.findMany({
+          where: { groupId, guesserMemberId: myMember.id },
+          select: { guessedMemberId: true },
+        });
+        const alreadyEliminatedIds = new Set<string>([
+          ...myGuesses.map((g) => g.guessedMemberId),
+          ...receivedAssignment.miniGameProgresses
+            .map((p) => p.alibiMemberId)
+            .filter((id): id is string => Boolean(id)),
+        ]);
+
+        const allSuspects = myMember.group.members
+          .filter((m) => m.id !== myMember.id)
+          .map((m) => ({ id: m.id, displayName: m.user.displayName }));
+
+        const reward = computeSafeLockSoftReward({
+          giverMemberId: receivedAssignment.giverMemberId,
+          giverDisplayName: receivedAssignment.giverMember.user.displayName,
+          allSuspects,
+          alreadyEliminatedIds,
+          locale: userLocale,
+        });
+        rewardText = reward.rewardText;
+        alibiMemberId = reward.alibiMemberId;
+      }
+
+      const saved = await prisma.detectiveMiniGameProgress.upsert({
+        where: {
+          assignmentId_gameType: {
+            assignmentId: receivedAssignment.id,
+            gameType,
+          },
+        },
+        update: {
+          completed: true,
+          rewardText,
+          alibiMemberId,
+          completedAt: new Date(),
+        },
+        create: {
+          assignmentId: receivedAssignment.id,
+          gameType,
+          completed: true,
+          rewardText,
+          alibiMemberId,
+          scratched: false,
+          completedAt: new Date(),
+        },
+      });
+
+      return {
+        gameType: saved.gameType,
+        completed: saved.completed,
+        rewardText: saved.rewardText,
+        alibiMemberId: saved.alibiMemberId,
+        scratched: saved.scratched,
+      };
+    },
+  );
+
+  // Mark a mini-game reward card as scratched off (frost erased)
+  app.post<{ Params: { id: string } }>(
+    '/api/groups/:id/detective/minigames/scratch',
+    { preHandler: [requireAuth] },
+    async (request) => {
+      const userId = request.currentUser!.id;
+      const groupId = request.params.id;
+      const { gameType } = ScratchMiniGameRewardSchema.parse(request.body);
+
+      const myMember = await prisma.groupMember.findUnique({
+        where: { groupId_userId: { groupId, userId } },
+      });
+      if (!myMember) {
+        throw new AppError(403, 'FORBIDDEN', 'You are not a member of this group');
+      }
+
+      const receivedAssignment = await prisma.assignment.findUnique({
+        where: { receiverMemberId: myMember.id },
+        select: { id: true },
+      });
+      if (!receivedAssignment) {
+        throw new AppError(400, 'NOT_DRAWN', 'Assignment not found');
+      }
+
+      const existing = await prisma.detectiveMiniGameProgress.findUnique({
+        where: {
+          assignmentId_gameType: {
+            assignmentId: receivedAssignment.id,
+            gameType,
+          },
+        },
+      });
+      if (!existing || !existing.completed) {
+        throw new AppError(400, 'VALIDATION_ERROR', 'Mini-game reward is not unlocked yet');
+      }
+
+      await prisma.detectiveMiniGameProgress.update({
+        where: { id: existing.id },
+        data: { scratched: true },
+      });
+
+      return { ok: true, gameType, scratched: true };
+    },
+  );
+
+  // Secret Santa submits their 5 vibe answers for their recipient's Vibe Quiz
+  app.post<{ Params: { id: string } }>(
+    '/api/groups/:id/detective/vibe/santa',
+    { preHandler: [requireAuth] },
+    async (request) => {
+      const userId = request.currentUser!.id;
+      const groupId = request.params.id;
+      const { answers } = SubmitSantaVibeSchema.parse(request.body);
+
+      const myMember = await prisma.groupMember.findUnique({
+        where: { groupId_userId: { groupId, userId } },
+        include: { group: { select: { status: true } } },
+      });
+      if (!myMember) {
+        throw new AppError(403, 'FORBIDDEN', 'You are not a member of this group');
+      }
+      if (myMember.group.status === 'OPEN') {
+        throw new AppError(400, 'NOT_DRAWN', 'Draw has not happened yet');
+      }
+
+      const givenAssignment = await prisma.assignment.findUnique({
+        where: { giverMemberId: myMember.id },
+        select: { id: true },
+      });
+      if (!givenAssignment) {
+        throw new AppError(400, 'NOT_DRAWN', 'Assignment not found');
+      }
+
+      await prisma.detectiveVibeProfile.upsert({
+        where: { assignmentId: givenAssignment.id },
+        update: { santaAnswers: answers },
+        create: {
+          assignmentId: givenAssignment.id,
+          santaAnswers: answers,
+        },
+      });
+
+      return { ok: true, answers };
+    },
+  );
+
+  // Receiver guesses their Secret Santa's 5 vibe answers to unlock Santa's Vibe Portrait
+  app.post<{ Params: { id: string } }>(
+    '/api/groups/:id/detective/vibe/guess',
+    { preHandler: [requireAuth] },
+    async (request) => {
+      const userId = request.currentUser!.id;
+      const userLocale = normalizeLocale(request.currentUser!.locale);
+      const groupId = request.params.id;
+      const { guesses } = SubmitVibeGuessSchema.parse(request.body);
+
+      const myMember = await prisma.groupMember.findUnique({
+        where: { groupId_userId: { groupId, userId } },
+        include: { group: { select: { status: true } } },
+      });
+      if (!myMember) {
+        throw new AppError(403, 'FORBIDDEN', 'You are not a member of this group');
+      }
+      if (myMember.group.status === 'OPEN') {
+        throw new AppError(400, 'NOT_DRAWN', 'Draw has not happened yet');
+      }
+
+      const receivedAssignment = await prisma.assignment.findUnique({
+        where: { receiverMemberId: myMember.id },
+        include: { vibeProfile: true },
+      });
+      if (!receivedAssignment) {
+        throw new AppError(400, 'NOT_DRAWN', 'Assignment not found');
+      }
+
+      const santaAnswers = parseVibeAnswers(receivedAssignment.vibeProfile?.santaAnswers);
+      if (!santaAnswers) {
+        throw new AppError(
+          400,
+          'VALIDATION_ERROR',
+          'Your Secret Santa has not filled out their vibe profile yet',
+        );
+      }
+
+      let matchCount = 0;
+      for (const key of VIBE_QUESTION_KEYS) {
+        if (santaAnswers[key] === guesses[key]) {
+          matchCount += 1;
+        }
+      }
+
+      const rewardText =
+        userLocale === 'en'
+          ? `Vibe Match: ${matchCount} / 5! Santa's vibe portrait is now unlocked.`
+          : userLocale === 'kk'
+            ? `Вайб сәйкестігі: ${matchCount} / 5! Аяз Атаңның вайб-портреті ашылды.`
+            : `Совпадение вайба: ${matchCount} из 5! Вайб-портрет твоего Санты открыт.`;
+
+      await prisma.$transaction([
+        prisma.detectiveVibeProfile.update({
+          where: { assignmentId: receivedAssignment.id },
+          data: {
+            receiverGuesses: guesses,
+            matchCount,
+          },
+        }),
+        prisma.detectiveMiniGameProgress.upsert({
+          where: {
+            assignmentId_gameType: {
+              assignmentId: receivedAssignment.id,
+              gameType: 'VIBE_QUIZ',
+            },
+          },
+          update: {
+            completed: true,
+            rewardText,
+            scratched: true,
+            completedAt: new Date(),
+          },
+          create: {
+            assignmentId: receivedAssignment.id,
+            gameType: 'VIBE_QUIZ',
+            completed: true,
+            rewardText,
+            scratched: true,
+            completedAt: new Date(),
+          },
+        }),
+      ]);
+
+      return {
+        ok: true,
+        matchCount,
+        revealedSantaVibe: santaAnswers,
+        rewardText,
+      };
+    },
+  );
+
+  // Personal detective board: mark a suspect (NEUTRAL / SUSPECT / RULED_OUT) and save personal note
+  app.put<{ Params: { id: string } }>(
+    '/api/groups/:id/detective/board/mark',
+    { preHandler: [requireAuth] },
+    async (request) => {
+      const userId = request.currentUser!.id;
+      const groupId = request.params.id;
+      const body = UpdateSuspectMarkSchema.parse(request.body);
+
+      const myMember = await prisma.groupMember.findUnique({
+        where: { groupId_userId: { groupId, userId } },
+        include: {
+          group: {
+            include: { members: { select: { id: true } } },
+          },
+        },
+      });
+      if (!myMember) {
+        throw new AppError(403, 'FORBIDDEN', 'You are not a member of this group');
+      }
+      if (body.suspectMemberId === myMember.id) {
+        throw new AppError(400, 'VALIDATION_ERROR', 'Cannot mark yourself on the board');
+      }
+      if (!myMember.group.members.some((m) => m.id === body.suspectMemberId)) {
+        throw new AppError(400, 'VALIDATION_ERROR', 'Invalid suspect member');
+      }
+
+      const cleanNote =
+        body.note === undefined ? undefined : body.note && body.note.trim() ? body.note.trim() : null;
+
+      const saved = await prisma.detectiveSuspectMark.upsert({
+        where: {
+          groupId_ownerMemberId_suspectMemberId: {
+            groupId,
+            ownerMemberId: myMember.id,
+            suspectMemberId: body.suspectMemberId,
+          },
+        },
+        update: {
+          status: body.status,
+          ...(cleanNote !== undefined ? { note: cleanNote } : {}),
+        },
+        create: {
+          groupId,
+          ownerMemberId: myMember.id,
+          suspectMemberId: body.suspectMemberId,
+          status: body.status,
+          note: cleanNote ?? null,
+        },
+      });
+
+      return {
+        suspectMemberId: saved.suspectMemberId,
+        status: saved.status,
+        note: saved.note,
+      };
     },
   );
 }

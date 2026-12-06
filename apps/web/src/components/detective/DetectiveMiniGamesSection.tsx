@@ -1,0 +1,420 @@
+import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import {
+  CheckCircle2,
+  Coffee,
+  Gamepad2,
+  Lock,
+  Play,
+  Snowflake,
+  Sparkles,
+} from 'lucide-react';
+import type {
+  DetectiveMiniGameType,
+  VibeChoice,
+  VibeQuestionKey,
+} from '@mystery-claus/shared/constants';
+import { triggerHaptic } from '../../lib/telegram';
+import { MemoryMiniGameModal } from './MemoryMiniGameModal';
+import { SafeLockMiniGameModal } from './SafeLockMiniGameModal';
+import { ScratchFrostCard } from './ScratchFrostCard';
+import { VibeQuizMiniGameModal } from './VibeQuizMiniGameModal';
+import {
+  VIBE_QUESTIONS,
+  type DetectiveVibeStateDto,
+  type MiniGameProgressDto,
+} from './types';
+
+interface DetectiveMiniGamesSectionProps {
+  miniGames: MiniGameProgressDto[];
+  vibe: DetectiveVibeStateDto;
+  onCompleteSoloGame: (gameType: 'MEMORY' | 'SAFE_LOCK') => Promise<void>;
+  onScratchReward: (gameType: DetectiveMiniGameType) => Promise<void>;
+  onSubmitSantaVibe: (answers: Record<VibeQuestionKey, VibeChoice>) => Promise<void>;
+  onSubmitVibeGuess: (guesses: Record<VibeQuestionKey, VibeChoice>) => Promise<void>;
+}
+
+export function DetectiveMiniGamesSection({
+  miniGames,
+  vibe,
+  onCompleteSoloGame,
+  onScratchReward,
+  onSubmitSantaVibe,
+  onSubmitVibeGuess,
+}: DetectiveMiniGamesSectionProps) {
+  const { t } = useTranslation();
+
+  const [memoryOpen, setMemoryOpen] = useState(false);
+  const [safeOpen, setSafeOpen] = useState(false);
+  const [vibeModalMode, setVibeModalMode] = useState<'santa' | 'guess' | null>(null);
+
+  const memoryProgress = miniGames.find((g) => g.gameType === 'MEMORY');
+  const safeProgress = miniGames.find((g) => g.gameType === 'SAFE_LOCK');
+  const vibeProgress = miniGames.find((g) => g.gameType === 'VIBE_QUIZ');
+
+  const completedCount = miniGames.filter((g) => g.completed).length;
+
+  return (
+    <div className="space-y-3.5">
+      {/* Main Mini-Games Arcade Card */}
+      <div className="glass-card rounded-3xl p-4 space-y-3.5">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Gamepad2 className="h-4 w-4 text-festive-gold shrink-0" />
+            <div>
+              <h3 className="text-sm font-extrabold text-white">
+                {t('detective.miniGamesTitle', { defaultValue: 'Детективные мини-игры' })}
+              </h3>
+              <p className="text-[11px] text-slate-400">
+                {t('detective.miniGamesDesc', {
+                  defaultValue:
+                    'Проходи игры и открывай мягкие зацепки — они сужают круг, но сохраняют интригу!',
+                })}
+              </p>
+            </div>
+          </div>
+          <span className="shrink-0 rounded-full border border-festive-gold/35 bg-festive-gold/10 px-2.5 py-0.5 text-[11px] font-bold text-festive-gold">
+            {completedCount}/3
+          </span>
+        </div>
+
+        {/* 3 Mini-Game Launch Cards */}
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+          {/* 1. Festive Memory */}
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic('selection');
+              setMemoryOpen(true);
+            }}
+            className={`flex items-center justify-between gap-3 rounded-2xl border p-3 text-left transition active:scale-[0.98] sm:flex-col sm:items-start ${
+              memoryProgress?.completed
+                ? 'border-emerald-400/35 bg-emerald-500/10'
+                : 'border-white/12 bg-winter-950/65 hover:border-festive-gold/50'
+            }`}
+          >
+            <div className="flex items-center gap-2.5 sm:w-full sm:justify-between">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-festive-gold/15 text-xl">
+                🎄
+              </span>
+              <div className="sm:hidden">
+                <p className="text-xs font-extrabold text-white">
+                  {t('detective.memoryTitle', { defaultValue: 'Новогодний Мемори' })}
+                </p>
+                <p className="text-[10px] text-slate-400">
+                  {t('detective.memoryRewardShort', { defaultValue: 'Награда: шифр имени' })}
+                </p>
+              </div>
+              {memoryProgress?.completed && (
+                <CheckCircle2 className="hidden h-4 w-4 text-emerald-400 sm:block" />
+              )}
+            </div>
+            <div className="hidden sm:block">
+              <p className="text-xs font-extrabold text-white">
+                {t('detective.memoryTitle', { defaultValue: 'Новогодний Мемори' })}
+              </p>
+              <p className="text-[10px] text-slate-400">
+                {t('detective.memoryRewardShort', { defaultValue: 'Награда: шифр имени' })}
+              </p>
+            </div>
+            <span
+              className={`inline-flex shrink-0 items-center gap-1 rounded-xl px-2.5 py-1 text-[10px] font-extrabold ${
+                memoryProgress?.completed
+                  ? memoryProgress.scratched
+                    ? 'bg-emerald-500/20 text-emerald-200'
+                    : 'bg-sky-400/25 text-sky-200'
+                  : 'bg-festive-gold text-winter-950'
+              }`}
+            >
+              {memoryProgress?.completed ? (
+                memoryProgress.scratched ? (
+                  <>
+                    <CheckCircle2 className="h-3 w-3" />
+                    <span>{t('detective.gameDone', { defaultValue: 'Пройдено' })}</span>
+                  </>
+                ) : (
+                  <>
+                    <Snowflake className="h-3 w-3" />
+                    <span>{t('detective.scratchBadge', { defaultValue: 'Сотри!' })}</span>
+                  </>
+                )
+              ) : (
+                <>
+                  <Play className="h-3 w-3" />
+                  <span>{t('detective.playBtn', { defaultValue: 'Играть' })}</span>
+                </>
+              )}
+            </span>
+          </button>
+
+          {/* 2. Safe Lock Mastermind */}
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic('selection');
+              setSafeOpen(true);
+            }}
+            className={`flex items-center justify-between gap-3 rounded-2xl border p-3 text-left transition active:scale-[0.98] sm:flex-col sm:items-start ${
+              safeProgress?.completed
+                ? 'border-emerald-400/35 bg-emerald-500/10'
+                : 'border-white/12 bg-winter-950/65 hover:border-festive-gold/50'
+            }`}
+          >
+            <div className="flex items-center gap-2.5 sm:w-full sm:justify-between">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-festive-red/20 text-festive-gold">
+                <Lock className="h-5 w-5" />
+              </span>
+              <div className="sm:hidden">
+                <p className="text-xs font-extrabold text-white">
+                  {t('detective.safeTitle', { defaultValue: 'Взлом сейфа' })}
+                </p>
+                <p className="text-[10px] text-slate-400">
+                  {t('detective.safeRewardShort', { defaultValue: 'Награда: алиби / анти-буква' })}
+                </p>
+              </div>
+              {safeProgress?.completed && (
+                <CheckCircle2 className="hidden h-4 w-4 text-emerald-400 sm:block" />
+              )}
+            </div>
+            <div className="hidden sm:block">
+              <p className="text-xs font-extrabold text-white">
+                {t('detective.safeTitle', { defaultValue: 'Взлом сейфа' })}
+              </p>
+              <p className="text-[10px] text-slate-400">
+                {t('detective.safeRewardShort', { defaultValue: 'Награда: алиби / анти-буква' })}
+              </p>
+            </div>
+            <span
+              className={`inline-flex shrink-0 items-center gap-1 rounded-xl px-2.5 py-1 text-[10px] font-extrabold ${
+                safeProgress?.completed
+                  ? safeProgress.scratched
+                    ? 'bg-emerald-500/20 text-emerald-200'
+                    : 'bg-sky-400/25 text-sky-200'
+                  : 'bg-festive-gold text-winter-950'
+              }`}
+            >
+              {safeProgress?.completed ? (
+                safeProgress.scratched ? (
+                  <>
+                    <CheckCircle2 className="h-3 w-3" />
+                    <span>{t('detective.gameDone', { defaultValue: 'Пройдено' })}</span>
+                  </>
+                ) : (
+                  <>
+                    <Snowflake className="h-3 w-3" />
+                    <span>{t('detective.scratchBadge', { defaultValue: 'Сотри!' })}</span>
+                  </>
+                )
+              ) : (
+                <>
+                  <Play className="h-3 w-3" />
+                  <span>{t('detective.playBtn', { defaultValue: 'Играть' })}</span>
+                </>
+              )}
+            </span>
+          </button>
+
+          {/* 3. Santa Vibe Quiz */}
+          <button
+            type="button"
+            disabled={!vibe.santaVibeReady || Boolean(vibeProgress?.completed)}
+            onClick={() => {
+              triggerHaptic('selection');
+              setVibeModalMode('guess');
+            }}
+            className={`flex items-center justify-between gap-3 rounded-2xl border p-3 text-left transition sm:flex-col sm:items-start ${
+              vibeProgress?.completed
+                ? 'border-emerald-400/35 bg-emerald-500/10'
+                : vibe.santaVibeReady
+                  ? 'border-white/12 bg-winter-950/65 hover:border-festive-gold/50 active:scale-[0.98]'
+                  : 'border-white/10 bg-winter-950/40 opacity-65'
+            }`}
+          >
+            <div className="flex items-center gap-2.5 sm:w-full sm:justify-between">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-400/15 text-amber-300">
+                <Coffee className="h-5 w-5" />
+              </span>
+              <div className="sm:hidden">
+                <p className="text-xs font-extrabold text-white">
+                  {t('detective.vibeTitle', { defaultValue: 'Вайб-тест Санты' })}
+                </p>
+                <p className="text-[10px] text-slate-400">
+                  {vibe.santaVibeReady
+                    ? t('detective.vibeRewardShort', { defaultValue: 'Угадай 5 привычек Санты' })
+                    : t('detective.vibeWaitingSanta', { defaultValue: 'Ждём ответы твоего Санты' })}
+                </p>
+              </div>
+              {vibeProgress?.completed && (
+                <CheckCircle2 className="hidden h-4 w-4 text-emerald-400 sm:block" />
+              )}
+            </div>
+            <div className="hidden sm:block">
+              <p className="text-xs font-extrabold text-white">
+                {t('detective.vibeTitle', { defaultValue: 'Вайб-тест Санты' })}
+              </p>
+              <p className="text-[10px] text-slate-400">
+                {vibe.santaVibeReady
+                  ? t('detective.vibeRewardShort', { defaultValue: 'Угадай 5 привычек Санты' })
+                  : t('detective.vibeWaitingSanta', { defaultValue: 'Ждём ответы твоего Санты' })}
+              </p>
+            </div>
+            <span
+              className={`inline-flex shrink-0 items-center gap-1 rounded-xl px-2.5 py-1 text-[10px] font-extrabold ${
+                vibeProgress?.completed
+                  ? 'bg-emerald-500/20 text-emerald-200'
+                  : vibe.santaVibeReady
+                    ? 'bg-festive-gold text-winter-950'
+                    : 'bg-white/10 text-slate-400'
+              }`}
+            >
+              {vibeProgress?.completed ? (
+                <>
+                  <CheckCircle2 className="h-3 w-3" />
+                  <span>{vibe.matchCount ?? 0}/5</span>
+                </>
+              ) : vibe.santaVibeReady ? (
+                <>
+                  <Play className="h-3 w-3" />
+                  <span>{t('detective.playBtn', { defaultValue: 'Играть' })}</span>
+                </>
+              ) : (
+                <span>{t('detective.waitingShort', { defaultValue: 'Скоро' })}</span>
+              )}
+            </span>
+          </button>
+        </div>
+
+        {/* Won Soft Clues with Interactive Scratch-off Frost! */}
+        {(memoryProgress?.completed && memoryProgress.rewardText) ||
+        (safeProgress?.completed && safeProgress.rewardText) ? (
+          <div className="space-y-3 border-t border-white/10 pt-3">
+            {memoryProgress?.completed && memoryProgress.rewardText && (
+              <ScratchFrostCard
+                title={t('detective.memoryRewardTitle', { defaultValue: 'Зацепка из Мемори · Шифр имени' })}
+                rewardText={memoryProgress.rewardText}
+                scratched={memoryProgress.scratched}
+                onScratched={() => onScratchReward('MEMORY')}
+              />
+            )}
+            {safeProgress?.completed && safeProgress.rewardText && (
+              <ScratchFrostCard
+                title={t('detective.safeRewardTitle', { defaultValue: 'Зацепка из Сейфа · Секретное досье' })}
+                rewardText={safeProgress.rewardText}
+                scratched={safeProgress.scratched}
+                onScratched={() => onScratchReward('SAFE_LOCK')}
+              />
+            )}
+          </div>
+        ) : null}
+
+        {/* Unlocked Santa Vibe Portrait */}
+        {vibe.revealedSantaVibe && (
+          <div className="rounded-2xl border border-festive-gold/30 bg-festive-gold/10 p-3.5 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-festive-gold">
+                <Sparkles className="h-3.5 w-3.5" />
+                <span>{t('detective.vibePortraitTitle', { defaultValue: 'Вайб-портрет твоего Санты' })}</span>
+              </span>
+              <span className="rounded-full bg-winter-950/70 px-2 py-0.5 text-[10px] font-bold text-amber-200">
+                {t('detective.vibeMatchBadge', {
+                  score: vibe.matchCount ?? 0,
+                  defaultValue: `Угадано: ${vibe.matchCount ?? 0}/5`,
+                })}
+              </span>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {VIBE_QUESTIONS.map((q) => {
+                const ans = vibe.revealedSantaVibe![q.key];
+                const emoji = ans === 'A' ? q.emojiA : q.emojiB;
+                const label =
+                  ans === 'A'
+                    ? t(q.labelKeyA, { defaultValue: q.defaultA })
+                    : t(q.labelKeyB, { defaultValue: q.defaultB });
+                const matched = vibe.receiverGuesses?.[q.key] === ans;
+                return (
+                  <span
+                    key={q.key}
+                    className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1 text-[11px] font-bold ${
+                      matched
+                        ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-100'
+                        : 'border-white/15 bg-winter-950/60 text-slate-200'
+                    }`}
+                  >
+                    <span>{emoji}</span>
+                    <span>{label}</span>
+                  </span>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Santa's Duty: Fill out your own 5 Vibe answers for your recipient */}
+      <div className="glass-card flex items-center justify-between gap-3 rounded-2xl border border-festive-gold/25 px-4 py-3">
+        <div className="min-w-0">
+          <p className="text-xs font-extrabold text-white">
+            🎅{' '}
+            {vibe.mySantaSubmitted
+              ? t('detective.santaVibeDoneTitle', { defaultValue: 'Твой вайб-профиль для получателя готов!' })
+              : t('detective.santaVibeTodoTitle', { defaultValue: 'Заполни вайб-тест для своего получателя' })}
+          </p>
+          <p className="text-[11px] text-slate-400">
+            {vibe.mySantaSubmitted
+              ? t('detective.santaVibeDoneDesc', {
+                  defaultValue: 'Твой получатель может пройти мини-игру и угадать твои привычки.',
+                })
+              : t('detective.santaVibeTodoDesc', {
+                  defaultValue: '5 быстрых кликов — и твой получатель сможет сыграть в «Вайб-тест Санты»!',
+                })}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => {
+            triggerHaptic('selection');
+            setVibeModalMode('santa');
+          }}
+          className={`shrink-0 rounded-xl px-3 py-2 text-[11px] font-extrabold transition ${
+            vibe.mySantaSubmitted
+              ? 'border border-white/15 bg-winter-800 text-slate-200 hover:border-festive-gold/50'
+              : 'bg-festive-gold text-winter-950 hover:brightness-105'
+          }`}
+        >
+          {vibe.mySantaSubmitted
+            ? t('detective.vibeEditBtn', { defaultValue: 'Изменить' })
+            : t('detective.vibeFillBtn', { defaultValue: 'Заполнить' })}
+        </button>
+      </div>
+
+      {/* Modals */}
+      <MemoryMiniGameModal
+        open={memoryOpen}
+        alreadyCompleted={Boolean(memoryProgress?.completed)}
+        onClose={() => setMemoryOpen(false)}
+        onWin={() => onCompleteSoloGame('MEMORY')}
+      />
+
+      <SafeLockMiniGameModal
+        open={safeOpen}
+        alreadyCompleted={Boolean(safeProgress?.completed)}
+        onClose={() => setSafeOpen(false)}
+        onWin={() => onCompleteSoloGame('SAFE_LOCK')}
+      />
+
+      <VibeQuizMiniGameModal
+        open={vibeModalMode !== null}
+        mode={vibeModalMode ?? 'santa'}
+        initialAnswers={vibeModalMode === 'santa' ? vibe.mySantaAnswers : null}
+        onClose={() => setVibeModalMode(null)}
+        onSubmit={async (ans) => {
+          if (vibeModalMode === 'santa') {
+            await onSubmitSantaVibe(ans);
+          } else {
+            await onSubmitVibeGuess(ans);
+          }
+        }}
+      />
+    </div>
+  );
+}

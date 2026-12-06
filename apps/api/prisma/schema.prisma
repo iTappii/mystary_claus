@@ -93,6 +93,7 @@ model Group {
   assignments     Assignment[]
   detectiveRounds DetectiveRound[]
   santaGuesses    SantaGuess[]
+  suspectMarks    DetectiveSuspectMark[]
 
   @@index([status, drawAt])
   @@index([status, eventDate])
@@ -112,8 +113,10 @@ model GroupMember {
   receivedAssignment Assignment?  @relation("AssignmentReceiver")
   exclusionsFrom     Exclusion[]  @relation("ExclusionFrom")
   exclusionsTo       Exclusion[]  @relation("ExclusionTo")
-  guessesMade        SantaGuess[] @relation("GuessByMember")
-  guessesReceived    SantaGuess[] @relation("GuessTargetMember")
+  guessesMade        SantaGuess[]           @relation("GuessByMember")
+  guessesReceived    SantaGuess[]           @relation("GuessTargetMember")
+  suspectMarksOwned  DetectiveSuspectMark[] @relation("SuspectMarkOwner")
+  suspectMarksTarget DetectiveSuspectMark[] @relation("SuspectMarkTarget")
 
   @@unique([groupId, userId])
   @@index([userId])
@@ -156,9 +159,11 @@ model Assignment {
   thankYouText     String?
   thankYouPhotoUrl String?
 
-  messages       AnonymousMessage[]
-  detectiveClues DetectiveClue[]
-  createdAt      DateTime           @default(now())
+  messages           AnonymousMessage[]
+  detectiveClues     DetectiveClue[]
+  miniGameProgresses DetectiveMiniGameProgress[]
+  vibeProfile        DetectiveVibeProfile?
+  createdAt          DateTime                    @default(now())
 
   @@index([groupId])
 }
@@ -281,4 +286,48 @@ model SantaGuess {
 
   @@unique([groupId, guesserMemberId, guessedMemberId])
   @@index([groupId, guesserMemberId])
+}
+
+model DetectiveMiniGameProgress {
+  id            String     @id @default(cuid())
+  assignmentId  String
+  assignment    Assignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  gameType      String // "MEMORY" | "SAFE_LOCK" | "VIBE_QUIZ"
+  completed     Boolean    @default(false)
+  rewardText    String?
+  alibiMemberId String?
+  scratched     Boolean    @default(false)
+  completedAt   DateTime?
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+
+  @@unique([assignmentId, gameType])
+  @@index([assignmentId])
+}
+
+model DetectiveVibeProfile {
+  id              String     @id @default(cuid())
+  assignmentId    String     @unique
+  assignment      Assignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  santaAnswers    Json?
+  receiverGuesses Json?
+  matchCount      Int?
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
+}
+
+model DetectiveSuspectMark {
+  id              String      @id @default(cuid())
+  groupId         String
+  group           Group       @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  ownerMemberId   String
+  ownerMember     GroupMember @relation("SuspectMarkOwner", fields: [ownerMemberId], references: [id], onDelete: Cascade)
+  suspectMemberId String
+  suspectMember   GroupMember @relation("SuspectMarkTarget", fields: [suspectMemberId], references: [id], onDelete: Cascade)
+  status          String      @default("NEUTRAL") // "NEUTRAL" | "SUSPECT" | "RULED_OUT"
+  note            String?
+  updatedAt       DateTime    @updatedAt
+
+  @@unique([groupId, ownerMemberId, suspectMemberId])
+  @@index([groupId, ownerMemberId])
 }

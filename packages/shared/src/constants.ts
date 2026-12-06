@@ -15,6 +15,19 @@ export type DetectiveClueType =
   | 'AUTO_NAME_LENGTH'
   | 'AUTO_JOIN_ORDER';
 
+export type DetectiveMiniGameType = 'MEMORY' | 'SAFE_LOCK' | 'VIBE_QUIZ';
+export type SuspectBoardStatus = 'NEUTRAL' | 'SUSPECT' | 'RULED_OUT';
+export type VibeQuestionKey = 'drink' | 'schedule' | 'pet' | 'season' | 'taste';
+export type VibeChoice = 'A' | 'B';
+
+export const VIBE_QUESTION_KEYS: readonly VibeQuestionKey[] = [
+  'drink',
+  'schedule',
+  'pet',
+  'season',
+  'taste',
+] as const;
+
 export const CURRENCY_SYMBOLS: Record<Currency, string> = {
   KZT: '₸',
   RUB: '₽',

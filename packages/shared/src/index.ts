@@ -7,6 +7,7 @@ import {
   DELIVERY_PROVIDERS,
   DELIVERY_PROVIDER_LABELS,
   localizeDeliveryProvider,
+  VIBE_QUESTION_KEYS,
 } from './constants.js';
 
 export {
@@ -17,6 +18,7 @@ export {
   DELIVERY_PROVIDER_LABELS,
   localizeDeliveryProvider,
   isSafeAvatarUrl,
+  VIBE_QUESTION_KEYS,
 };
 export type {
   Currency,
@@ -27,6 +29,10 @@ export type {
   ChatChannel,
   DeliveryProviderValue,
   DetectiveClueType,
+  DetectiveMiniGameType,
+  SuspectBoardStatus,
+  VibeQuestionKey,
+  VibeChoice,
 } from './constants.js';
 
 // --- Enums ---
@@ -259,4 +265,38 @@ export const SubmitDetectiveClueSchema = z.object({
 
 export const SubmitSantaGuessSchema = z.object({
   guessedMemberId: z.string().min(1),
+});
+
+export const DetectiveMiniGameTypeEnum = z.enum(['MEMORY', 'SAFE_LOCK', 'VIBE_QUIZ']);
+export const SuspectBoardStatusEnum = z.enum(['NEUTRAL', 'SUSPECT', 'RULED_OUT']);
+export const VibeChoiceEnum = z.enum(['A', 'B']);
+
+export const VibeAnswersSchema = z.object({
+  drink: VibeChoiceEnum,
+  schedule: VibeChoiceEnum,
+  pet: VibeChoiceEnum,
+  season: VibeChoiceEnum,
+  taste: VibeChoiceEnum,
+});
+
+export const CompleteDetectiveMiniGameSchema = z.object({
+  gameType: z.enum(['MEMORY', 'SAFE_LOCK']),
+});
+
+export const ScratchMiniGameRewardSchema = z.object({
+  gameType: DetectiveMiniGameTypeEnum,
+});
+
+export const SubmitSantaVibeSchema = z.object({
+  answers: VibeAnswersSchema,
+});
+
+export const SubmitVibeGuessSchema = z.object({
+  guesses: VibeAnswersSchema,
+});
+
+export const UpdateSuspectMarkSchema = z.object({
+  suspectMemberId: z.string().min(1),
+  status: SuspectBoardStatusEnum,
+  note: z.string().trim().max(120).nullable().optional(),
 });

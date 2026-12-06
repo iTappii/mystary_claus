@@ -31,6 +31,7 @@ export interface ChatUnreadCounts {
 interface AnonymousChatTabProps {
   groupId: string;
   initialChannel?: 'recipient' | 'santa';
+  singleChannel?: 'recipient' | 'santa';
   recipientName?: string | null;
   onUnreadChange?: (counts: ChatUnreadCounts) => void;
 }
@@ -45,6 +46,7 @@ function appendUniqueMessage(prev: ChatMessageDto[], next: ChatMessageDto): Chat
 export function AnonymousChatTab({
   groupId,
   initialChannel = 'recipient',
+  singleChannel,
   recipientName,
   onUnreadChange,
 }: AnonymousChatTabProps) {
@@ -52,7 +54,7 @@ export function AnonymousChatTab({
   const { socket } = useNotifications();
   const dateLocale = getDateLocale(i18n.language);
 
-  const [channel, setChannel] = useState<'recipient' | 'santa'>(initialChannel);
+  const [channel, setChannel] = useState<'recipient' | 'santa'>(singleChannel ?? initialChannel);
   const [peer, setPeer] = useState<ChatPeerDto | null>(null);
   const [knownRecipientName, setKnownRecipientName] = useState<string | null>(
     recipientName ?? null,
@@ -83,10 +85,10 @@ export function AnonymousChatTab({
     }
   }, [recipientName]);
 
-  // Sync channel when initialChannel prop changes (e.g. clicking a live notification toast)
+  // Sync channel when initialChannel or singleChannel prop changes
   useEffect(() => {
-    setChannel(initialChannel);
-  }, [initialChannel]);
+    setChannel(singleChannel ?? initialChannel);
+  }, [initialChannel, singleChannel]);
 
   const loadUnread = useCallback(async () => {
     try {
@@ -239,54 +241,56 @@ export function AnonymousChatTab({
 
   return (
     <div className="space-y-4">
-      {/* Switch between the 2 anonymous channels */}
-      <div
-        role="tablist"
-        aria-label={t('group.tabs.chat')}
-        className="grid grid-cols-2 gap-2"
-      >
-        <button
-          type="button"
-          role="tab"
-          aria-selected={channel === 'recipient'}
-          onClick={() => setChannel('recipient')}
-          className={`flex items-center justify-center gap-2 rounded-2xl border px-3 py-3 text-xs font-bold transition ${
-            channel === 'recipient'
-              ? 'border-sky-400/60 bg-gradient-to-r from-sky-500/20 via-amber-500/10 to-sky-500/10 text-sky-100'
-              : 'border-white/10 bg-winter-800/70 text-slate-300 hover:text-white'
-          }`}
+      {/* Switch between the 2 anonymous channels (hidden when scoped to a single channel) */}
+      {!singleChannel && (
+        <div
+          role="tablist"
+          aria-label={t('group.tabs.chat')}
+          className="grid grid-cols-2 gap-2"
         >
-          <Gift className="h-4 w-4 shrink-0 text-sky-300" />
-          <span className="truncate">{recipientTabLabel}</span>
-          {unread.recipient > 0 && (
-            <span className="flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-festive-red px-1 text-[10px] font-bold text-white">
-              {unread.recipient > 9 ? '9+' : unread.recipient}
-            </span>
-          )}
-        </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={channel === 'recipient'}
+            onClick={() => setChannel('recipient')}
+            className={`flex items-center justify-center gap-2 rounded-2xl border px-3 py-3 text-xs font-bold transition ${
+              channel === 'recipient'
+                ? 'border-sky-400/60 bg-gradient-to-r from-sky-500/20 via-amber-500/10 to-sky-500/10 text-sky-100'
+                : 'border-white/10 bg-winter-800/70 text-slate-300 hover:text-white'
+            }`}
+          >
+            <Gift className="h-4 w-4 shrink-0 text-sky-300" />
+            <span className="truncate">{recipientTabLabel}</span>
+            {unread.recipient > 0 && (
+              <span className="flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-festive-red px-1 text-[10px] font-bold text-white">
+                {unread.recipient > 9 ? '9+' : unread.recipient}
+              </span>
+            )}
+          </button>
 
-        <button
-          type="button"
-          role="tab"
-          aria-selected={channel === 'santa'}
-          onClick={() => setChannel('santa')}
-          className={`flex items-center justify-center gap-2 rounded-2xl border px-3 py-3 text-xs font-bold transition ${
-            channel === 'santa'
-              ? 'border-festive-red/60 bg-festive-red/20 text-rose-100'
-              : 'border-white/10 bg-winter-800/70 text-slate-300 hover:text-white'
-          }`}
-        >
-          <span className="text-base shrink-0" aria-hidden="true">
-            🎅
-          </span>
-          <span className="truncate">{t('chat.channelSanta')}</span>
-          {unread.santa > 0 && (
-            <span className="flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-festive-red px-1 text-[10px] font-bold text-white">
-              {unread.santa > 9 ? '9+' : unread.santa}
+          <button
+            type="button"
+            role="tab"
+            aria-selected={channel === 'santa'}
+            onClick={() => setChannel('santa')}
+            className={`flex items-center justify-center gap-2 rounded-2xl border px-3 py-3 text-xs font-bold transition ${
+              channel === 'santa'
+                ? 'border-festive-red/60 bg-festive-red/20 text-rose-100'
+                : 'border-white/10 bg-winter-800/70 text-slate-300 hover:text-white'
+            }`}
+          >
+            <span className="text-base shrink-0" aria-hidden="true">
+              🎅
             </span>
-          )}
-        </button>
-      </div>
+            <span className="truncate">{t('chat.channelSanta')}</span>
+            {unread.santa > 0 && (
+              <span className="flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-festive-red px-1 text-[10px] font-bold text-white">
+                {unread.santa > 9 ? '9+' : unread.santa}
+              </span>
+            )}
+          </button>
+        </div>
+      )}
 
       {/* Chat Box */}
       <div role="tabpanel" className="glass-card rounded-3xl overflow-hidden flex flex-col">

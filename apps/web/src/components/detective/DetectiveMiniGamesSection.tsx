@@ -1,5 +1,6 @@
 import { FormEvent, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { AnimatePresence, motion } from 'framer-motion';
 import {
   CheckCircle2,
   Coffee,
@@ -11,6 +12,7 @@ import {
   Send,
   Snowflake,
   Sparkles,
+  X,
 } from 'lucide-react';
 import type {
   DetectiveMiniGameType,
@@ -19,6 +21,7 @@ import type {
 } from '@mystery-claus/shared/constants';
 import { apiRequest, getLocalizedErrorMessage } from '../../lib/api';
 import { triggerHaptic } from '../../lib/telegram';
+import { AnonymousChatTab } from '../AnonymousChatTab';
 import { MemoryMiniGameModal } from './MemoryMiniGameModal';
 import { SafeLockMiniGameModal } from './SafeLockMiniGameModal';
 import { ScratchFrostCard } from './ScratchFrostCard';
@@ -54,11 +57,12 @@ export function DetectiveMiniGamesSection({
   const [safeOpen, setSafeOpen] = useState(false);
   const [vibeModalMode, setVibeModalMode] = useState<'santa' | 'guess' | null>(null);
 
-  // Anonymous message to Secret Santa (unlocked once user wins any mini-game!)
+  // Anonymous message & full chat with Secret Santa (unlocked once user wins any mini-game!)
   const [santaMsg, setSantaMsg] = useState('');
   const [sendingMsg, setSendingMsg] = useState(false);
   const [msgSent, setMsgSent] = useState(false);
   const [msgError, setMsgError] = useState<string | null>(null);
+  const [santaChatOpen, setSantaChatOpen] = useState(false);
 
   const memoryProgress = miniGames.find((g) => g.gameType === 'MEMORY');
   const safeProgress = miniGames.find((g) => g.gameType === 'SAFE_LOCK');
@@ -75,7 +79,7 @@ export function DetectiveMiniGamesSection({
     setMsgError(null);
     setMsgSent(false);
     try {
-      await apiRequest(`/api/groups/${groupId}/chat/santa/messages`, {
+      await apiRequest(`/api/groups/${groupId}/chat/santa`, {
         method: 'POST',
         body: JSON.stringify({ text: trimmed }),
       });
@@ -389,6 +393,17 @@ export function DetectiveMiniGamesSection({
                 </p>
               )}
               {msgError && <p className="text-[11px] text-rose-300">{msgError}</p>}
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('selection');
+                  setSantaChatOpen(true);
+                }}
+                className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-emerald-400/35 bg-emerald-500/15 py-2 text-[11px] font-bold text-emerald-200 transition hover:bg-emerald-500/25"
+              >
+                <MessageCircle className="h-3.5 w-3.5" />
+                <span>{t('detective.openSantaChatBtn', { defaultValue: 'Открыть чат с Тайным Сантой' })}</span>
+              </button>
             </form>
           )}
         </div>
@@ -535,6 +550,42 @@ export function DetectiveMiniGamesSection({
           }
         }}
       />
+
+      {/* Full Live Anonymous Chat with Secret Santa (unlocked after winning a mini-game) */}
+      <AnimatePresence>
+        {santaChatOpen && canWriteToSanta && (
+          <div
+            className="fixed inset-0 z-50 flex items-end justify-center bg-black/75 p-3 backdrop-blur-sm sm:items-center"
+            onClick={() => setSantaChatOpen(false)}
+          >
+            <motion.div
+              initial={{ opacity: 0, y: 36 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 36 }}
+              onClick={(e) => e.stopPropagation()}
+              className="glass-card w-full max-w-md rounded-3xl p-4 max-h-[88dvh] overflow-y-auto"
+            >
+              <div className="mb-3 flex items-center justify-between">
+                <h2 className="text-sm font-extrabold text-white">
+                  🎅 {t('chat.channelSanta', { defaultValue: 'Мой Тайный Санта' })}
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => setSantaChatOpen(false)}
+                  className="rounded-lg p-1 text-slate-400 hover:bg-white/10 hover:text-white"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+              <AnonymousChatTab
+                groupId={groupId}
+                initialChannel="santa"
+                singleChannel="santa"
+              />
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

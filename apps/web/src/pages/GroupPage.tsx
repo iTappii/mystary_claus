@@ -179,7 +179,6 @@ export function GroupPage() {
   const { id } = useParams<{ id: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
   const rawTabParam = searchParams.get('tab');
-  const initialChannelParam = searchParams.get('channel') === 'santa' ? 'santa' : 'recipient';
 
   const [group, setGroup] = useState<GroupDetailDto | null>(null);
   const [exclusions, setExclusions] = useState<ExclusionDto[]>([]);
@@ -739,7 +738,7 @@ export function GroupPage() {
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5">
-          {group.status === 'OPEN' ? (
+          {group.status === 'OPEN' && (
             <button
               type="button"
               onClick={() => openTelegramLink(telegramShareUrl)}
@@ -747,23 +746,6 @@ export function GroupPage() {
               className="flex h-9 w-9 items-center justify-center rounded-full border border-sky-400/35 bg-sky-500/15 text-sky-300 transition hover:bg-sky-500/25"
             >
               <Send className="h-4 w-4" />
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic('selection');
-                setChatDrawerOpen(true);
-              }}
-              aria-label={t('group.tabs.chat')}
-              className="relative flex h-9 w-9 items-center justify-center rounded-full border border-festive-gold/35 bg-festive-gold/15 text-festive-gold transition hover:bg-festive-gold/25"
-            >
-              <MessageCircle className="h-4 w-4" />
-              {chatUnread.total > 0 && (
-                <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-festive-red px-1 text-[9px] font-bold text-white">
-                  {chatUnread.total > 9 ? '9+' : chatUnread.total}
-                </span>
-              )}
             </button>
           )}
 
@@ -1076,9 +1058,9 @@ export function GroupPage() {
                     >
                       <MessageCircle className="h-3.5 w-3.5 text-festive-gold" />
                       <span>{t('group.tabs.chat')}</span>
-                      {chatUnread.total > 0 && (
+                      {chatUnread.recipient > 0 && (
                         <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-festive-red px-1 text-[9px] font-bold text-white">
-                          {chatUnread.total}
+                          {chatUnread.recipient}
                         </span>
                       )}
                     </button>
@@ -1799,7 +1781,8 @@ export function GroupPage() {
               </div>
               <AnonymousChatTab
                 groupId={group.id}
-                initialChannel={initialChannelParam}
+                initialChannel="recipient"
+                singleChannel="recipient"
                 recipientName={assignment?.receiver.displayName}
                 onUnreadChange={setChatUnread}
               />

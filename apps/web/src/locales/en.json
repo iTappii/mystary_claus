@@ -563,6 +563,7 @@
     "writeSantaUnlockedDesc": "Ask a clever question or request a hint — it goes straight to your anonymous chat with Santa.",
     "writeSantaLockedDesc": "Win at least one mini-game above to unlock messaging your Secret Santa.",
     "writeSantaPlaceholder": "E.g. do we see each other often during the week?",
-    "writeSantaSent": "Sent to your Secret Santa in chat!"
+    "writeSantaSent": "Sent to your Secret Santa in chat!",
+    "openSantaChatBtn": "Open chat with Secret Santa"
   }
 }

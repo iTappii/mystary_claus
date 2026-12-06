@@ -432,7 +432,8 @@
     "welcomeBadge": "Secret Santa's Elf Helper",
     "proactiveGreeting": "Hi! Let's build your wishlist within the {{budget}} budget. Tell me about your hobbies, favorite things, sizes, or drop Kaspi / WB / Ozon links — I will add the confirmed gifts straight to your wishlist!",
     "thinking": "Picking gift ideas...",
-    "insertToWishlistBtn": "Insert agreed ideas into my wishlist"
+    "insertToWishlistBtn": "Insert agreed ideas into my wishlist",
+    "insertToWishlistPrompt": "Add the gift ideas we chose and agreed on in our conversation to my wishlist."
   },
   "detective": {
     "branchLabel": "Clue #{{num}}",

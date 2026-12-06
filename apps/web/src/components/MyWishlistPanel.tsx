@@ -351,7 +351,7 @@ export function MyWishlistPanel({
                 triggerHaptic('selection');
                 onOpenAiTab();
               }}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-amber-200/45 bg-black/30 px-2.5 py-1.5 text-[11px] font-bold text-amber-200 backdrop-blur-sm transition hover:bg-black/45"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-amber-200/80 bg-gradient-to-r from-amber-400 via-yellow-400 to-amber-500 px-3 py-1.5 text-[11px] font-extrabold text-slate-950 shadow-md shadow-amber-950/40 transition hover:brightness-110 active:scale-[0.98]"
             >
               <Bot className="h-3.5 w-3.5" />
               <span>{t('wishlist.fillWithAi', { defaultValue: 'Собрать с ИИ' })}</span>

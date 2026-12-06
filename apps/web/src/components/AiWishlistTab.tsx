@@ -258,6 +258,7 @@ export function AiWishlistTab({
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [lastTurnPinned, setLastTurnPinned] = useState(false);
 
   // Floating cloud notification ("облачко") that rises upward and fades out
   const [cloudNotice, setCloudNotice] = useState<{ id: number; text: string } | null>(null);
@@ -338,6 +339,7 @@ export function AiWishlistTab({
       onWishlistUpdated?.();
 
       if (res.pinnedItems.length > 0) {
+        setLastTurnPinned(true);
         triggerHaptic('success');
         const names = res.pinnedItems.map((i) => i.title).join(', ');
         showFloatingCloud(
@@ -347,6 +349,7 @@ export function AiWishlistTab({
           }),
         );
       } else {
+        setLastTurnPinned(false);
         triggerHaptic('light');
       }
     } catch (err) {
@@ -513,21 +516,24 @@ export function AiWishlistTab({
         )}
       </div>
 
-      {/* Compact 1-Line Quick Sync Action + Bottom Input Bar */}
+      {/* Compact 1-Line Quick Sync Action (only after user has replied/chosen in dialogue) + Bottom Input Bar */}
       <div className="border-t border-white/10 bg-winter-950/75 px-3 pt-2 pb-2.5 space-y-2">
-        {messages.length > 0 && (
+        {!lastTurnPinned &&
+          messages.filter((m) => m.role === 'user').length >= 2 &&
+          messages.filter((m) => m.role === 'assistant').length >= 2 && (
           <button
             type="button"
             disabled={sending}
             onClick={() =>
               void sendPrompt(
-                t('wishlist.quickBuildFromAi', {
-                  defaultValue: 'Собрать / обновить вишлист из диалога',
+                t('aiTab.insertToWishlistPrompt', {
+                  defaultValue:
+                    'Добавь выбранные и согласованные в нашем диалоге идеи подарков в мой вишлист.',
                 }),
                 false,
               )
             }
-            className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-festive-gold/30 bg-festive-gold/10 px-3 py-1.5 text-[11px] font-bold text-festive-gold transition hover:bg-festive-gold/20 disabled:opacity-50"
+            className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-amber-300/60 bg-gradient-to-r from-amber-400/20 via-festive-gold/25 to-amber-400/20 px-3 py-1.5 text-[11px] font-bold text-festive-gold shadow-sm transition hover:bg-festive-gold/30 disabled:opacity-50"
           >
             <Wand2 className="h-3 w-3 shrink-0" />
             <span className="truncate">

@@ -513,8 +513,8 @@ export function WishlistTab({
   };
 
   const handleQuickBuildFromAi = () => {
-    const prompt = t('wishlist.quickBuildFromAi', {
-      defaultValue: 'Собрать / обновить вишлист из диалога',
+    const prompt = t('aiTab.insertToWishlistPrompt', {
+      defaultValue: 'Добавь выбранные и согласованные в нашем диалоге идеи подарков в мой вишлист.',
     });
     void sendAiPrompt(prompt, false);
   };

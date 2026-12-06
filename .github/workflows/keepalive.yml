@@ -1,0 +1,17 @@
+name: Keep Render Alive
+
+on:
+  schedule:
+    # Ping Render /api/live every 10 minutes so the free-tier service never sleeps
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping Mystery Claus /api/live
+        run: |
+          status=$(curl -sS -o /dev/null -w "%{http_code}" --max-time 60 "https://mystery-claus-api.onrender.com/api/live")
+          echo "HTTP $status"
+          test "$status" -eq 200

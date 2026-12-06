@@ -87,6 +87,8 @@ interface ClaimedSchedulerWork {
     reason: DrawFailureReason;
   }>;
   claimedReveals: MemberNotificationGroup[];
+  claimedEventDayReminders: MemberNotificationGroup[];
+  claimedOverdueReminders: MemberNotificationGroup[];
   claimed3dReminders: MemberNotificationGroup[];
   claimed1dReminders: MemberNotificationGroup[];
 }
@@ -141,6 +143,7 @@ async function runScheduledJobs(): Promise<void> {
     const now = new Date();
     const threeDaysFromNow = new Date(now.getTime() + 3 * 24 * 60 * 60 * 1000);
     const oneDayFromNow = new Date(now.getTime() + 24 * 60 * 60 * 1000);
+    const oneDayAgo = new Date(now.getTime() - 24 * 60 * 60 * 1000);
 
     // Transaction-scoped advisory lock avoids session-level lock leaks across pooled connections
     // and stays 100% compatible with PgBouncer transaction pooling. External notifications and
@@ -157,6 +160,8 @@ async function runScheduledJobs(): Promise<void> {
         const eligibleDraws: DueDrawGroup[] = [];
         const failedDrawNotifications: ClaimedSchedulerWork['failedDrawNotifications'] = [];
         const claimedReveals: MemberNotificationGroup[] = [];
+        const claimedEventDayReminders: MemberNotificationGroup[] = [];
+        const claimedOverdueReminders: MemberNotificationGroup[] = [];
         const claimed3dReminders: MemberNotificationGroup[] = [];
         const claimed1dReminders: MemberNotificationGroup[] = [];
 
@@ -196,7 +201,7 @@ async function runScheduledJobs(): Promise<void> {
           eligibleDraws.push(group);
         }
 
-        // 2. Atomically claim auto-reveal for DRAWN groups whose eventDate has arrived
+        // 2. Atomically claim auto-reveal (only when all gifts received) or event-day / overdue reminders
         const dueReveals = await tx.group.findMany({
           where: {
             status: 'DRAWN',
@@ -207,16 +212,85 @@ async function runScheduledJobs(): Promise<void> {
               where: { user: { isDeleted: false } },
               select: { userId: true },
             },
+            assignments: {
+              select: {
+                id: true,
+                giftReceived: true,
+                giftBought: true,
+                giverMember: { select: { userId: true } },
+                receiverMember: { select: { userId: true } },
+              },
+            },
           },
         });
 
         for (const g of dueReveals) {
-          const claimed = await tx.group.updateMany({
-            where: { id: g.id, status: 'DRAWN' },
-            data: { status: 'REVEALED' },
-          });
-          if (claimed.count > 0) {
-            claimedReveals.push(g);
+          const allGiftsReceived =
+            g.assignments.length > 0 && g.assignments.every((a) => a.giftReceived);
+
+          if (allGiftsReceived) {
+            const claimed = await tx.group.updateMany({
+              where: { id: g.id, status: 'DRAWN' },
+              data: { status: 'REVEALED' },
+            });
+            if (claimed.count > 0) {
+              claimedReveals.push(g);
+            }
+            continue;
+          }
+
+          if (g.assignments.length === 0) {
+            continue;
+          }
+
+          const groupLinkUrl = `/groups/${g.id}`;
+
+          // 2a. Event-day reminder (once per group when eventDate <= now and gifts still pending)
+          if (g.members.length > 0) {
+            const existingEventDayNotif = await tx.notification.findFirst({
+              where: {
+                type: 'EVENT_DAY_REMINDER',
+                linkUrl: groupLinkUrl,
+              },
+              select: { id: true },
+            });
+            if (!existingEventDayNotif) {
+              claimedEventDayReminders.push({
+                id: g.id,
+                title: g.title,
+                members: g.members,
+              });
+            }
+          }
+
+          // 2b. 24h post-deadline follow-up reminder for pending members
+          if (g.eventDate && g.eventDate <= oneDayAgo) {
+            const existingOverdueNotif = await tx.notification.findFirst({
+              where: {
+                type: 'EVENT_OVERDUE_REMINDER',
+                linkUrl: groupLinkUrl,
+              },
+              select: { id: true },
+            });
+            if (!existingOverdueNotif) {
+              const activeUserIds = new Set(g.members.map((m) => m.userId));
+              const pendingUserIds = new Set<string>();
+              for (const a of g.assignments) {
+                if (!a.giftReceived && activeUserIds.has(a.receiverMember.userId)) {
+                  pendingUserIds.add(a.receiverMember.userId);
+                }
+                if (!a.giftBought && activeUserIds.has(a.giverMember.userId)) {
+                  pendingUserIds.add(a.giverMember.userId);
+                }
+              }
+              if (pendingUserIds.size > 0) {
+                claimedOverdueReminders.push({
+                  id: g.id,
+                  title: g.title,
+                  members: Array.from(pendingUserIds, (userId) => ({ userId })),
+                });
+              }
+            }
           }
         }
 
@@ -278,6 +352,8 @@ async function runScheduledJobs(): Promise<void> {
           eligibleDraws,
           failedDrawNotifications,
           claimedReveals,
+          claimedEventDayReminders,
+          claimedOverdueReminders,
           claimed3dReminders,
           claimed1dReminders,
         };
@@ -341,6 +417,36 @@ async function runScheduledJobs(): Promise<void> {
             title: tBackend(locale, 'notif.revealAvailable.title', { groupTitle }),
             body: tBackend(locale, 'notif.revealAvailable.body'),
             linkUrl: `/groups/${g.id}?tab=reveal`,
+          })),
+        ),
+      );
+    }
+
+    // Dispatch event-day handover reminders
+    for (const g of claimedWork.claimedEventDayReminders) {
+      const groupTitle = g.title;
+      await Promise.allSettled(
+        g.members.map((m) =>
+          notifyUser(m.userId, (locale) => ({
+            type: 'EVENT_DAY_REMINDER',
+            title: tBackend(locale, 'notif.eventDay.title', { groupTitle }),
+            body: tBackend(locale, 'notif.eventDay.body'),
+            linkUrl: `/groups/${g.id}`,
+          })),
+        ),
+      );
+    }
+
+    // Dispatch 24h post-deadline overdue reminders for pending members
+    for (const g of claimedWork.claimedOverdueReminders) {
+      const groupTitle = g.title;
+      await Promise.allSettled(
+        g.members.map((m) =>
+          notifyUser(m.userId, (locale) => ({
+            type: 'EVENT_OVERDUE_REMINDER',
+            title: tBackend(locale, 'notif.eventOverdue.title', { groupTitle }),
+            body: tBackend(locale, 'notif.eventOverdue.body'),
+            linkUrl: `/groups/${g.id}`,
           })),
         ),
       );

@@ -64,6 +64,14 @@ const MESSAGES = {
     'notif.reminder1d.title': 'Завтра день вручения в «{groupTitle}»! 🎄',
     'notif.reminder1d.body': 'Убедись, что подарок готов к вручению или доставлен в ПВЗ!',
 
+    'notif.eventDay.title': 'Сегодня день вручения в «{groupTitle}»! 🎁',
+    'notif.eventDay.body':
+      'Время вручить или забрать подарок! Не забудь нажать «Подарок получен» в приложении — как только все получат подарки, откроется раскрытие Тайных Сант.',
+
+    'notif.eventOverdue.title': 'Ждём подтверждения подарков в «{groupTitle}» ⏳',
+    'notif.eventOverdue.body':
+      'День вручения уже прошёл, а группа ждёт финальных отметок, чтобы открыть раскрытие! Проверь статус подарка и отметь покупку или получение.',
+
     'notif.revealAvailable.title': 'Раскрытие в «{groupTitle}» открыто! ✨',
     'notif.revealAvailable.body':
       'Нажми, чтобы узнать, кто был твоим Тайным Сантой, и оставить благодарность с фото подарка!',
@@ -150,6 +158,14 @@ const MESSAGES = {
 
     'notif.reminder1d.title': 'Ертең «{groupTitle}» тобында сыйлық табыстау күні! 🎄',
     'notif.reminder1d.body': 'Сыйлықтың дайын екеніне немесе ПВЗ-ға жеткізілгеніне көз жеткіз!',
+
+    'notif.eventDay.title': 'Бүгін «{groupTitle}» тобында сыйлық табыстау күні! 🎁',
+    'notif.eventDay.body':
+      'Сыйлықты табыстайтын немесе алып кететін уақыт келді! Қосымшада «Сыйлық алынды» деп белгілеуді ұмытпа — бәрі растаған соң Құпия Аяз Аталар ашылады.',
+
+    'notif.eventOverdue.title': '«{groupTitle}» тобында сыйлықтарды растауды күтудеміз ⏳',
+    'notif.eventOverdue.body':
+      'Сыйлық табыстау күні өтіп кетті, ал топ құпияны ашу үшін соңғы белгілерді күтіп отыр! Сыйлық мәртебесін тексеріп, сатып алуды немесе алғаныңды белгіле.',
 
     'notif.revealAvailable.title': '«{groupTitle}» тобында құпия ашылды! ✨',
     'notif.revealAvailable.body':
@@ -238,6 +254,14 @@ const MESSAGES = {
     'notif.reminder1d.title': 'Tomorrow is gift day in "{groupTitle}"! 🎄',
     'notif.reminder1d.body':
       'Make sure your gift is ready to hand over or delivered to the pickup point!',
+
+    'notif.eventDay.title': 'Today is gift day in "{groupTitle}"! 🎁',
+    'notif.eventDay.body':
+      'Time to hand over or pick up your gift! Remember to mark "Gift received" in the app so the group can unlock the final Secret Santa reveal.',
+
+    'notif.eventOverdue.title': 'Waiting on final gift confirmations in "{groupTitle}" ⏳',
+    'notif.eventOverdue.body':
+      'Gift handover day has passed and everyone is waiting on the final confirmations to unlock the reveal! Check your gift status and mark it bought or received.',
 
     'notif.revealAvailable.title': 'The reveal in "{groupTitle}" is now open! ✨',
     'notif.revealAvailable.body':

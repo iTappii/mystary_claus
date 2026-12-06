@@ -24,6 +24,9 @@ const prismaMock = vi.hoisted(() => ({
     findMany: vi.fn(),
     updateMany: vi.fn(),
   },
+  notification: {
+    findFirst: vi.fn(),
+  },
   telegramAuthToken: {
     deleteMany: vi.fn(),
   },
@@ -74,7 +77,15 @@ interface MockScheduleData {
   dueReveals?: Array<{
     id: string;
     title: string;
+    eventDate?: Date;
     members: Array<{ userId: string }>;
+    assignments: Array<{
+      id: string;
+      giftReceived: boolean;
+      giftBought: boolean;
+      giverMember: { userId: string };
+      receiverMember: { userId: string };
+    }>;
   }>;
   reminders3d?: Array<{
     id: string;
@@ -128,6 +139,7 @@ describe('Scheduler cron jobs', () => {
     prismaMock.$queryRaw.mockResolvedValue([{ acquired: true }]);
     setupGroupFindMany();
     prismaMock.group.updateMany.mockResolvedValue({ count: 1 });
+    prismaMock.notification.findFirst.mockResolvedValue(null);
     prismaMock.telegramAuthToken.deleteMany.mockResolvedValue({ count: 0 });
     executeGroupDrawMock.mockResolvedValue(undefined);
     notifyUserMock.mockResolvedValue(undefined);
@@ -341,18 +353,46 @@ describe('Scheduler cron jobs', () => {
   });
 
   describe('Auto-reveal on eventDate <= now', () => {
-    it('atomically transitions DRAWN -> REVEALED and notifies non-deleted members with REVEAL_AVAILABLE', async () => {
+    it('atomically transitions DRAWN -> REVEALED and notifies non-deleted members with REVEAL_AVAILABLE when all gifts are received', async () => {
+      const pastEventDate = new Date(Date.now() - 60 * 60 * 1000);
       setupGroupFindMany({
         dueReveals: [
           {
             id: 'grp_reveal_1',
             title: 'New Year Party',
+            eventDate: pastEventDate,
             members: [{ userId: 'u1' }, { userId: 'u2' }],
+            assignments: [
+              {
+                id: 'a1',
+                giftBought: true,
+                giftReceived: true,
+                giverMember: { userId: 'u1' },
+                receiverMember: { userId: 'u2' },
+              },
+              {
+                id: 'a2',
+                giftBought: true,
+                giftReceived: true,
+                giverMember: { userId: 'u2' },
+                receiverMember: { userId: 'u1' },
+              },
+            ],
           },
           {
             id: 'grp_reveal_race',
             title: 'Already Revealed',
+            eventDate: pastEventDate,
             members: [{ userId: 'u3' }],
+            assignments: [
+              {
+                id: 'a3',
+                giftBought: true,
+                giftReceived: true,
+                giverMember: { userId: 'u3' },
+                receiverMember: { userId: 'u3' },
+              },
+            ],
           },
         ],
       });
@@ -382,6 +422,245 @@ describe('Scheduler cron jobs', () => {
         body: tBackend('en', 'notif.revealAvailable.body'),
         linkUrl: '/groups/grp_reveal_1?tab=reveal',
       });
+    });
+
+    it('skips auto-reveal when eventDate <= now and at least one gift is not yet received', async () => {
+      setupGroupFindMany({
+        dueReveals: [
+          {
+            id: 'grp_pending_gift',
+            title: 'Waiting Gifts',
+            eventDate: new Date(Date.now() - 2 * 60 * 60 * 1000),
+            members: [{ userId: 'u1' }, { userId: 'u2' }, { userId: 'u3' }],
+            assignments: [
+              {
+                id: 'a1',
+                giftBought: true,
+                giftReceived: true,
+                giverMember: { userId: 'u1' },
+                receiverMember: { userId: 'u2' },
+              },
+              {
+                id: 'a2',
+                giftBought: true,
+                giftReceived: false,
+                giverMember: { userId: 'u2' },
+                receiverMember: { userId: 'u3' },
+              },
+              {
+                id: 'a3',
+                giftBought: true,
+                giftReceived: true,
+                giverMember: { userId: 'u3' },
+                receiverMember: { userId: 'u1' },
+              },
+            ],
+          },
+          {
+            id: 'grp_no_assignments',
+            title: 'Empty Assignments',
+            eventDate: new Date(Date.now() - 2 * 60 * 60 * 1000),
+            members: [{ userId: 'u4' }],
+            assignments: [],
+          },
+        ],
+      });
+      // Simulate EVENT_DAY_REMINDER already sent so we isolate the auto-reveal guard
+      prismaMock.notification.findFirst.mockResolvedValue({ id: 'notif_existing' });
+
+      await runSingleSchedulerTick();
+
+      expect(prismaMock.group.updateMany).not.toHaveBeenCalled();
+      expect(notifyUserMock).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('Event-day and 24h overdue gift handover reminders', () => {
+    it('sends EVENT_DAY_REMINDER once to all active members when eventDate <= now with pending gifts, and does not duplicate on subsequent ticks', async () => {
+      const eventDateToday = new Date(Date.now() - 2 * 60 * 60 * 1000); // 2h ago (< 24h)
+      setupGroupFindMany({
+        dueReveals: [
+          {
+            id: 'grp_event_day',
+            title: 'Holiday Exchange',
+            eventDate: eventDateToday,
+            members: [{ userId: 'u1' }, { userId: 'u2' }, { userId: 'u3' }],
+            assignments: [
+              {
+                id: 'a1',
+                giftBought: true,
+                giftReceived: true,
+                giverMember: { userId: 'u1' },
+                receiverMember: { userId: 'u2' },
+              },
+              {
+                id: 'a2',
+                giftBought: true,
+                giftReceived: false,
+                giverMember: { userId: 'u2' },
+                receiverMember: { userId: 'u3' },
+              },
+              {
+                id: 'a3',
+                giftBought: false,
+                giftReceived: false,
+                giverMember: { userId: 'u3' },
+                receiverMember: { userId: 'u1' },
+              },
+            ],
+          },
+        ],
+      });
+
+      // Tick 1: no existing EVENT_DAY_REMINDER in DB -> sends to all 3 active members
+      prismaMock.notification.findFirst.mockResolvedValueOnce(null);
+
+      await runSingleSchedulerTick();
+
+      expect(prismaMock.group.updateMany).not.toHaveBeenCalled();
+      expect(prismaMock.notification.findFirst).toHaveBeenCalledWith({
+        where: {
+          type: 'EVENT_DAY_REMINDER',
+          linkUrl: '/groups/grp_event_day',
+        },
+        select: { id: true },
+      });
+      expect(notifyUserMock).toHaveBeenCalledTimes(3);
+      expect(notifyUserMock).toHaveBeenNthCalledWith(1, 'u1', expect.any(Function));
+      expect(notifyUserMock).toHaveBeenNthCalledWith(2, 'u2', expect.any(Function));
+      expect(notifyUserMock).toHaveBeenNthCalledWith(3, 'u3', expect.any(Function));
+
+      const builder = notifyUserMock.mock.calls[0][1] as LocalizedNotifyPayloadBuilder;
+      expect(builder('ru')).toEqual({
+        type: 'EVENT_DAY_REMINDER',
+        title: tBackend('ru', 'notif.eventDay.title', { groupTitle: 'Holiday Exchange' }),
+        body: tBackend('ru', 'notif.eventDay.body'),
+        linkUrl: '/groups/grp_event_day',
+      });
+      expect(builder('kk')).toEqual({
+        type: 'EVENT_DAY_REMINDER',
+        title: tBackend('kk', 'notif.eventDay.title', { groupTitle: 'Holiday Exchange' }),
+        body: tBackend('kk', 'notif.eventDay.body'),
+        linkUrl: '/groups/grp_event_day',
+      });
+      expect(builder('en')).toEqual({
+        type: 'EVENT_DAY_REMINDER',
+        title: tBackend('en', 'notif.eventDay.title', { groupTitle: 'Holiday Exchange' }),
+        body: tBackend('en', 'notif.eventDay.body'),
+        linkUrl: '/groups/grp_event_day',
+      });
+
+      // Tick 2: EVENT_DAY_REMINDER already exists -> must NOT send again
+      notifyUserMock.mockClear();
+      prismaMock.notification.findFirst.mockResolvedValueOnce({ id: 'notif_event_day_1' });
+
+      await runSingleSchedulerTick();
+
+      expect(notifyUserMock).not.toHaveBeenCalled();
+    });
+
+    it('sends EVENT_OVERDUE_REMINDER once 24h after eventDate only to deduplicated active pending members', async () => {
+      const eventDateOverdue = new Date(Date.now() - 26 * 60 * 60 * 1000); // 26h ago (> 24h)
+      setupGroupFindMany({
+        dueReveals: [
+          {
+            id: 'grp_overdue',
+            title: 'Late Santas',
+            eventDate: eventDateOverdue,
+            // u_deleted is omitted because members query filters user.isDeleted: false
+            members: [{ userId: 'u_done' }, { userId: 'u_not_bought' }, { userId: 'u_not_received' }],
+            assignments: [
+              // u_done bought their gift AND received their gift -> should NOT be nudged
+              {
+                id: 'a1',
+                giftBought: true,
+                giftReceived: true,
+                giverMember: { userId: 'u_done' },
+                receiverMember: { userId: 'u_not_bought' },
+              },
+              // u_not_bought hasn't bought outgoing gift, and u_not_received hasn't received incoming gift
+              {
+                id: 'a2',
+                giftBought: false,
+                giftReceived: false,
+                giverMember: { userId: 'u_not_bought' },
+                receiverMember: { userId: 'u_not_received' },
+              },
+              // u_not_received ALSO hasn't bought outgoing gift -> should be deduplicated to 1 notification
+              {
+                id: 'a3',
+                giftBought: false,
+                giftReceived: true,
+                giverMember: { userId: 'u_not_received' },
+                receiverMember: { userId: 'u_done' },
+              },
+              // Deleted user still pending -> must NOT be notified
+              {
+                id: 'a4',
+                giftBought: false,
+                giftReceived: false,
+                giverMember: { userId: 'u_deleted' },
+                receiverMember: { userId: 'u_deleted' },
+              },
+            ],
+          },
+        ],
+      });
+
+      // Tick 1: EVENT_DAY_REMINDER already sent, EVENT_OVERDUE_REMINDER not yet sent
+      prismaMock.notification.findFirst.mockImplementation(
+        async (args?: { where?: { type?: string } }) => {
+          if (args?.where?.type === 'EVENT_DAY_REMINDER') {
+            return { id: 'notif_event_day_prev' };
+          }
+          return null;
+        },
+      );
+
+      await runSingleSchedulerTick();
+
+      expect(prismaMock.group.updateMany).not.toHaveBeenCalled();
+      expect(prismaMock.notification.findFirst).toHaveBeenCalledWith({
+        where: {
+          type: 'EVENT_OVERDUE_REMINDER',
+          linkUrl: '/groups/grp_overdue',
+        },
+        select: { id: true },
+      });
+
+      // Only u_not_bought and u_not_received (deduplicated, excluding u_done and u_deleted)
+      expect(notifyUserMock).toHaveBeenCalledTimes(2);
+      const notifiedUserIds = notifyUserMock.mock.calls.map((call) => call[0]);
+      expect(notifiedUserIds).toHaveLength(2);
+      expect(new Set(notifiedUserIds)).toEqual(new Set(['u_not_bought', 'u_not_received']));
+
+      const builder = notifyUserMock.mock.calls[0][1] as LocalizedNotifyPayloadBuilder;
+      expect(builder('en')).toEqual({
+        type: 'EVENT_OVERDUE_REMINDER',
+        title: tBackend('en', 'notif.eventOverdue.title', { groupTitle: 'Late Santas' }),
+        body: tBackend('en', 'notif.eventOverdue.body'),
+        linkUrl: '/groups/grp_overdue',
+      });
+      expect(builder('ru')).toEqual({
+        type: 'EVENT_OVERDUE_REMINDER',
+        title: tBackend('ru', 'notif.eventOverdue.title', { groupTitle: 'Late Santas' }),
+        body: tBackend('ru', 'notif.eventOverdue.body'),
+        linkUrl: '/groups/grp_overdue',
+      });
+      expect(builder('kk')).toEqual({
+        type: 'EVENT_OVERDUE_REMINDER',
+        title: tBackend('kk', 'notif.eventOverdue.title', { groupTitle: 'Late Santas' }),
+        body: tBackend('kk', 'notif.eventOverdue.body'),
+        linkUrl: '/groups/grp_overdue',
+      });
+
+      // Tick 2: both reminders already exist -> must NOT duplicate
+      notifyUserMock.mockClear();
+      prismaMock.notification.findFirst.mockResolvedValue({ id: 'notif_already_sent' });
+
+      await runSingleSchedulerTick();
+
+      expect(notifyUserMock).not.toHaveBeenCalled();
     });
   });
 

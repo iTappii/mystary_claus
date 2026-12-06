@@ -4,20 +4,24 @@ import type { User } from '@prisma/client';
 
 const prismaMock = vi.hoisted(() => ({
   $transaction: vi.fn(),
+  $executeRaw: vi.fn(),
   user: {
     findUnique: vi.fn(),
   },
   group: {
     findUnique: vi.fn(),
+    updateMany: vi.fn(),
   },
   groupMember: {
     findUnique: vi.fn(),
   },
   assignment: {
     findUnique: vi.fn(),
+    findMany: vi.fn(),
   },
   santaGuess: {
     findMany: vi.fn(),
+    create: vi.fn(),
   },
   detectiveSuspectMark: {
     findMany: vi.fn(),
@@ -103,7 +107,7 @@ function makeGroupMembers(count = 5) {
   }));
 }
 
-describe('Detective Mini-Games, Staggered Unlocks, Suspect Board & Santa Chat Quota', () => {
+describe('Detective Mini-Games, Staggered Unlocks, Suspect Board, Free Santa Chat & Gift-Received Locks', () => {
   let app: FastifyInstance;
 
   beforeAll(async () => {
@@ -117,6 +121,11 @@ describe('Detective Mini-Games, Staggered Unlocks, Suspect Board & Santa Chat Qu
 
   beforeEach(() => {
     vi.clearAllMocks();
+    prismaMock.$executeRaw.mockResolvedValue(1);
+    prismaMock.assignment.findMany.mockResolvedValue([
+      { giftReceived: false },
+      { giftReceived: false },
+    ]);
     prismaMock.$transaction.mockImplementation(async (arg: unknown) => {
       if (typeof arg === 'function') {
         return (arg as (tx: typeof prismaMock) => Promise<unknown>)(prismaMock);
@@ -636,6 +645,10 @@ describe('Detective Mini-Games, Staggered Unlocks, Suspect Board & Santa Chat Qu
       // Subsequent GET /detective now returns revealedSantaVibe and matchCount
       vi.clearAllMocks();
       prismaMock.user.findUnique.mockResolvedValue(me);
+      prismaMock.assignment.findMany.mockResolvedValue([
+        { giftReceived: false },
+        { giftReceived: false },
+      ]);
       prismaMock.group.findUnique.mockResolvedValue({
         id: 'grp_1',
         title: 'Office Santa',
@@ -812,8 +825,8 @@ describe('Detective Mini-Games, Staggered Unlocks, Suspect Board & Santa Chat Qu
     });
   });
 
-  describe('5. Secret Santa chat quota (+2 messages per won mini-game)', () => {
-    it('blocks POST /chat/santa with 403 SANTA_CHAT_LIMIT when 0 mini-games are won and reports quota 0/0 on GET', async () => {
+  describe('5. Free Secret Santa anonymous chat (no mini-game gating or quota)', () => {
+    it('allows reading and sending messages in /chat/santa freely with 0 mini-games won and omits santaQuota', async () => {
       const me = makeUser();
       prismaMock.user.findUnique.mockResolvedValue(me);
       prismaMock.groupMember.findUnique.mockResolvedValue({
@@ -826,10 +839,30 @@ describe('Detective Mini-Games, Staggered Unlocks, Suspect Board & Santa Chat Qu
         id: 'asgn_in',
         giverMember: { userId: 'user_santa' },
       });
-      prismaMock.detectiveMiniGameProgress.count.mockResolvedValue(0);
-      prismaMock.anonymousMessage.count.mockResolvedValue(0);
       prismaMock.anonymousMessage.findMany.mockResolvedValue([]);
       prismaMock.anonymousMessage.updateMany.mockResolvedValue({ count: 0 });
+      prismaMock.anonymousMessage.create
+        .mockResolvedValueOnce({
+          id: 'msg_1',
+          assignmentId: 'asgn_in',
+          senderRole: 'RECEIVER',
+          text: 'Привет, Тайный Санта!',
+          createdAt: new Date('2026-12-20T12:00:00.000Z'),
+        })
+        .mockResolvedValueOnce({
+          id: 'msg_2',
+          assignmentId: 'asgn_in',
+          senderRole: 'RECEIVER',
+          text: 'Любишь ли ты чай?',
+          createdAt: new Date('2026-12-20T12:01:00.000Z'),
+        })
+        .mockResolvedValueOnce({
+          id: 'msg_3',
+          assignmentId: 'asgn_in',
+          senderRole: 'RECEIVER',
+          text: 'Третье сообщение без лимита!',
+          createdAt: new Date('2026-12-20T12:02:00.000Z'),
+        });
 
       const getRes = await app.inject({
         method: 'GET',
@@ -837,98 +870,211 @@ describe('Detective Mini-Games, Staggered Unlocks, Suspect Board & Santa Chat Qu
         headers: authHeaders(me),
       });
       expect(getRes.statusCode).toBe(200);
-      expect(
-        getRes.json<{ santaQuota: { allowed: number; used: number; remaining: number } }>()
-          .santaQuota,
-      ).toEqual({ allowed: 0, used: 0, remaining: 0 });
+      const getBody = getRes.json<Record<string, unknown>>();
+      expect(getBody.santaQuota).toBeUndefined();
+      expect(prismaMock.detectiveMiniGameProgress.count).not.toHaveBeenCalled();
 
-      const postRes = await app.inject({
-        method: 'POST',
-        url: '/api/groups/grp_1/chat/santa',
-        headers: authHeaders(me),
-        payload: { text: 'Привет, Тайный Санта!' },
+      for (const [idx, text] of [
+        'Привет, Тайный Санта!',
+        'Любишь ли ты чай?',
+        'Третье сообщение без лимита!',
+      ].entries()) {
+        const postRes = await app.inject({
+          method: 'POST',
+          url: '/api/groups/grp_1/chat/santa',
+          headers: authHeaders(me),
+          payload: { text },
+        });
+        expect(postRes.statusCode).toBe(201);
+        expect(
+          postRes.json<{ message: { id: string; isMine: boolean; text: string } }>().message,
+        ).toMatchObject({
+          id: `msg_${idx + 1}`,
+          isMine: true,
+          text,
+        });
+      }
+      expect(prismaMock.anonymousMessage.create).toHaveBeenCalledTimes(3);
+    });
+  });
+
+  describe('6. Gift-received lock on detective guess and manual reveal', () => {
+    it('GET /detective reports GIFTS_NOT_ALL_RECEIVED lock (precedence over INITIAL_LOCK) and omits santaChatQuota', async () => {
+      const me = makeUser();
+      const recentDraw = new Date(Date.now() - 10 * 60 * 1000);
+      prismaMock.user.findUnique.mockResolvedValue(me);
+      prismaMock.group.findUnique.mockResolvedValue({
+        id: 'grp_1',
+        title: 'Office Santa',
+        status: 'DRAWN',
+        organizerId: 'user_inn1',
+        guessAttemptsLimit: 3,
+        guessUnlockDelayHours: 48,
+        guessCooldownHours: 48,
+        members: makeGroupMembers(5),
+        detectiveRounds: [],
       });
-      expect(postRes.statusCode).toBe(403);
-      expect(postRes.json<ErrorBody>().error.code).toBe('SANTA_CHAT_LIMIT');
-      expect(prismaMock.anonymousMessage.create).not.toHaveBeenCalled();
+      prismaMock.assignment.findUnique
+        .mockResolvedValueOnce({
+          id: 'asgn_in',
+          groupId: 'grp_1',
+          giverMemberId: 'mem_santa',
+          receiverMemberId: 'mem_me',
+          createdAt: recentDraw,
+          giverMember: { user: { displayName: 'Тимур', avatarUrl: '⛄' } },
+          detectiveClues: [],
+          miniGameProgresses: [],
+          vibeProfile: null,
+        })
+        .mockResolvedValueOnce({
+          id: 'asgn_out',
+          groupId: 'grp_1',
+          giverMemberId: 'mem_me',
+          receiverMemberId: 'mem_inn1',
+          createdAt: recentDraw,
+          detectiveClues: [],
+          vibeProfile: null,
+        });
+      prismaMock.santaGuess.findMany.mockResolvedValue([]);
+      prismaMock.detectiveSuspectMark.findMany.mockResolvedValue([]);
+      prismaMock.assignment.findMany.mockResolvedValue([
+        { giftReceived: true },
+        { giftReceived: true },
+        { giftReceived: false },
+      ]);
+
+      const res = await app.inject({
+        method: 'GET',
+        url: '/api/groups/grp_1/detective',
+        headers: authHeaders(me),
+      });
+
+      expect(res.statusCode).toBe(200);
+      const body = res.json<Record<string, unknown>>();
+      expect(body.santaChatQuota).toBeUndefined();
+      expect(body.allGiftsReceived).toBe(false);
+      expect(body.giftsReceivedCount).toBe(2);
+      expect(body.giftsTotalCount).toBe(3);
+      expect(body.canGuessNow).toBe(false);
+      expect(body.guessLockReason).toBe('GIFTS_NOT_ALL_RECEIVED');
+      expect(body.nextGuessAt).toBeNull();
     });
 
-    it('grants allowed=2 after 1 won mini-game: allows sending when used < 2 and blocks with 403 SANTA_CHAT_LIMIT when used >= 2', async () => {
+    it('POST /detective/guess returns 400 GIFTS_NOT_ALL_RECEIVED until all assignments have giftReceived === true, then succeeds', async () => {
       const me = makeUser();
+      const drawOld = new Date(Date.now() - 72 * 60 * 60 * 1000);
       prismaMock.user.findUnique.mockResolvedValue(me);
       prismaMock.groupMember.findUnique.mockResolvedValue({
         id: 'mem_me',
         groupId: 'grp_1',
         userId: me.id,
-        group: { id: 'grp_1', title: 'Office Santa', status: 'DRAWN' },
+        group: {
+          id: 'grp_1',
+          status: 'DRAWN',
+          guessAttemptsLimit: 3,
+          guessUnlockDelayHours: 0,
+          guessCooldownHours: 0,
+          members: makeGroupMembers(5).map((m) => ({ id: m.id })),
+        },
       });
       prismaMock.assignment.findUnique.mockResolvedValue({
         id: 'asgn_in',
-        giverMember: { userId: 'user_santa' },
+        groupId: 'grp_1',
+        giverMemberId: 'mem_santa',
+        receiverMemberId: 'mem_me',
+        createdAt: drawOld,
+        giverMember: { user: { displayName: 'Тимур', avatarUrl: '⛄' } },
       });
-      prismaMock.anonymousMessage.findMany.mockResolvedValue([]);
-      prismaMock.anonymousMessage.updateMany.mockResolvedValue({ count: 0 });
-      prismaMock.anonymousMessage.create.mockResolvedValue({
-        id: 'msg_new',
-        assignmentId: 'asgn_in',
-        senderRole: 'RECEIVER',
-        text: 'Любишь ли ты чай?',
-        createdAt: new Date('2026-12-20T12:00:00.000Z'),
-      });
+      prismaMock.santaGuess.findMany.mockResolvedValue([]);
 
-      // 1 won mini-game, 1 message already used -> allowed: 2, remaining: 1
-      prismaMock.detectiveMiniGameProgress.count.mockResolvedValue(1);
-      prismaMock.anonymousMessage.count.mockResolvedValue(1);
+      // Blocked when at least one gift is not received
+      prismaMock.assignment.findMany.mockResolvedValueOnce([
+        { giftReceived: true },
+        { giftReceived: false },
+      ]);
 
-      const getRes = await app.inject({
-        method: 'GET',
-        url: '/api/groups/grp_1/chat/santa',
-        headers: authHeaders(me),
-      });
-      expect(getRes.statusCode).toBe(200);
-      expect(
-        getRes.json<{ santaQuota: { allowed: number; used: number; remaining: number } }>()
-          .santaQuota,
-      ).toEqual({ allowed: 2, used: 1, remaining: 1 });
-
-      const sendOkRes = await app.inject({
+      const blockedRes = await app.inject({
         method: 'POST',
-        url: '/api/groups/grp_1/chat/santa',
+        url: '/api/groups/grp_1/detective/guess',
         headers: authHeaders(me),
-        payload: { text: 'Любишь ли ты чай?' },
+        payload: { guessedMemberId: 'mem_santa' },
       });
-      expect(sendOkRes.statusCode).toBe(201);
-      expect(sendOkRes.json<{ message: { id: string; isMine: boolean; text: string } }>().message).toMatchObject({
-        id: 'msg_new',
-        isMine: true,
-        text: 'Любишь ли ты чай?',
+      expect(blockedRes.statusCode).toBe(400);
+      expect(blockedRes.json<ErrorBody>().error.code).toBe('GIFTS_NOT_ALL_RECEIVED');
+      expect(prismaMock.santaGuess.create).not.toHaveBeenCalled();
+
+      // Succeeds once all assignments have giftReceived === true
+      prismaMock.assignment.findMany.mockResolvedValueOnce([
+        { giftReceived: true },
+        { giftReceived: true },
+      ]);
+      prismaMock.santaGuess.create.mockResolvedValue({
+        id: 'guess_1',
+        groupId: 'grp_1',
+        guesserMemberId: 'mem_me',
+        guessedMemberId: 'mem_santa',
+        isCorrect: true,
       });
-      expect(prismaMock.anonymousMessage.create).toHaveBeenCalledTimes(1);
 
-      // Now used === 2 -> remaining: 0 -> blocked with 403 SANTA_CHAT_LIMIT
-      prismaMock.anonymousMessage.count.mockResolvedValue(2);
-      prismaMock.anonymousMessage.create.mockClear();
-
-      const getExhaustedRes = await app.inject({
-        method: 'GET',
-        url: '/api/groups/grp_1/chat/santa',
-        headers: authHeaders(me),
-      });
-      expect(getExhaustedRes.statusCode).toBe(200);
-      expect(
-        getExhaustedRes.json<{ santaQuota: { allowed: number; used: number; remaining: number } }>()
-          .santaQuota,
-      ).toEqual({ allowed: 2, used: 2, remaining: 0 });
-
-      const sendBlockedRes = await app.inject({
+      const okRes = await app.inject({
         method: 'POST',
-        url: '/api/groups/grp_1/chat/santa',
+        url: '/api/groups/grp_1/detective/guess',
         headers: authHeaders(me),
-        payload: { text: 'Третье сообщение' },
+        payload: { guessedMemberId: 'mem_santa' },
       });
-      expect(sendBlockedRes.statusCode).toBe(403);
-      expect(sendBlockedRes.json<ErrorBody>().error.code).toBe('SANTA_CHAT_LIMIT');
-      expect(prismaMock.anonymousMessage.create).not.toHaveBeenCalled();
+      expect(okRes.statusCode).toBe(200);
+      expect(okRes.json()).toMatchObject({
+        isCorrect: true,
+        attemptsUsed: 1,
+        attemptsRemaining: 0,
+        solvedSanta: { displayName: 'Тимур', avatarUrl: '⛄' },
+      });
+    });
+
+    it('POST /reveal returns 400 GIFTS_NOT_ALL_RECEIVED while any assignment has giftReceived === false, then succeeds once all received', async () => {
+      const organizer = makeUser({ id: 'user_org', displayName: 'Организатор' });
+      prismaMock.user.findUnique.mockResolvedValue(organizer);
+      prismaMock.group.findUnique.mockResolvedValue({
+        id: 'grp_1',
+        title: 'Office Santa',
+        status: 'DRAWN',
+        organizerId: organizer.id,
+        members: [{ userId: 'user_org' }, { userId: 'user_me' }],
+      });
+
+      // Blocked when any assignment has giftReceived === false
+      prismaMock.assignment.findMany.mockResolvedValueOnce([
+        { giftReceived: true },
+        { giftReceived: false },
+      ]);
+
+      const blockedRes = await app.inject({
+        method: 'POST',
+        url: '/api/groups/grp_1/reveal',
+        headers: authHeaders(organizer),
+      });
+      expect(blockedRes.statusCode).toBe(400);
+      expect(blockedRes.json<ErrorBody>().error.code).toBe('GIFTS_NOT_ALL_RECEIVED');
+      expect(prismaMock.group.updateMany).not.toHaveBeenCalled();
+
+      // Succeeds once all assignments have giftReceived === true
+      prismaMock.assignment.findMany.mockResolvedValueOnce([
+        { giftReceived: true },
+        { giftReceived: true },
+      ]);
+      prismaMock.group.updateMany.mockResolvedValue({ count: 1 });
+
+      const okRes = await app.inject({
+        method: 'POST',
+        url: '/api/groups/grp_1/reveal',
+        headers: authHeaders(organizer),
+      });
+      expect(okRes.statusCode).toBe(200);
+      expect(okRes.json()).toEqual({ status: 'REVEALED' });
+      expect(prismaMock.group.updateMany).toHaveBeenCalledWith({
+        where: { id: 'grp_1', status: 'DRAWN' },
+        data: { status: 'REVEALED' },
+      });
     });
   });
 });

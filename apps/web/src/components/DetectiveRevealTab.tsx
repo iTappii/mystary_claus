@@ -32,7 +32,6 @@ import {
   VIBE_QUESTIONS,
   type DetectiveVibeStateDto,
   type MiniGameProgressDto,
-  type SantaChatQuotaDto,
   type SuspectMarkDto,
 } from './detective/types';
 
@@ -78,7 +77,10 @@ interface DetectiveStateDto {
   attemptsUsed: number;
   attemptsRemaining: number;
   canGuessNow: boolean;
-  guessLockReason: 'INITIAL_LOCK' | 'COOLDOWN' | null;
+  guessLockReason: 'GIFTS_NOT_ALL_RECEIVED' | 'INITIAL_LOCK' | 'COOLDOWN' | null;
+  allGiftsReceived?: boolean;
+  giftsReceivedCount?: number;
+  giftsTotalCount?: number;
   nextGuessAt: string | null;
   hasSolved: boolean;
   solvedSanta: { displayName: string; avatarUrl: string | null } | null;
@@ -87,7 +89,6 @@ interface DetectiveStateDto {
   suspects: SuspectDto[];
   miniGames: MiniGameProgressDto[];
   vibe: DetectiveVibeStateDto;
-  santaChatQuota?: SantaChatQuotaDto;
   suspectMarks: SuspectMarkDto[];
   organizerStats?: {
     totalMembers: number;
@@ -117,6 +118,11 @@ interface DetectiveRevealTabProps {
   groupId: string;
   status: 'OPEN' | 'DRAWN' | 'REVEALED';
   isOrganizer: boolean;
+  progress?: {
+    total: number;
+    bought: number;
+    received: number;
+  };
   onRevealed: () => Promise<void>;
 }
 
@@ -257,10 +263,221 @@ function SantaHatSvg({ className = '' }: { className?: string }) {
   );
 }
 
+/** Plush Rudolph reindeer toy + icy snowballs + pine sprig sitting on the bottom-left of the board */
+function ReindeerToyAndSnowballsSvg({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 132 96" fill="none" aria-hidden="true" className={className}>
+      <defs>
+        <radialGradient id="deer-fur" cx="42%" cy="32%" r="68%">
+          <stop offset="0%" stopColor="#d99b66" />
+          <stop offset="65%" stopColor="#a66434" />
+          <stop offset="100%" stopColor="#733f1b" />
+        </radialGradient>
+        <radialGradient id="deer-muzzle" cx="45%" cy="38%" r="65%">
+          <stop offset="0%" stopColor="#f5d5b3" />
+          <stop offset="100%" stopColor="#d8a87c" />
+        </radialGradient>
+        <radialGradient id="deer-nose" cx="35%" cy="30%" r="70%">
+          <stop offset="0%" stopColor="#ff8a8a" />
+          <stop offset="45%" stopColor="#ef4444" />
+          <stop offset="100%" stopColor="#991b1b" />
+        </radialGradient>
+        <radialGradient id="snowball-grad" cx="34%" cy="30%" r="70%">
+          <stop offset="0%" stopColor="#ffffff" />
+          <stop offset="60%" stopColor="#e6f2ff" />
+          <stop offset="100%" stopColor="#9ec2e6" />
+        </radialGradient>
+      </defs>
+
+      {/* Soft ground shadow */}
+      <ellipse cx="62" cy="86" rx="52" ry="7" fill="rgba(0,0,0,0.45)" />
+
+      {/* Festive pine sprig peeking behind reindeer */}
+      <path
+        d="M8 78C14 68 22 62 32 61C25 69 20 76 12 81Z"
+        fill="#15803d"
+      />
+      <path
+        d="M14 72C20 66 28 64 36 66C29 72 22 76 15 78Z"
+        fill="#22c55e"
+        opacity="0.75"
+      />
+      <circle cx="19" cy="73" r="4.2" fill="#f5c451" stroke="#b45309" strokeWidth="0.7" />
+      <circle cx="17.8" cy="71.8" r="1.2" fill="#ffffff" opacity="0.8" />
+
+      {/* Curved antlers */}
+      <path
+        d="M39 27C34 19 30 14 25 11M34 19C36 14 38 11 40 9M31 15C27 16 24 18 22 20"
+        stroke="#5c3114"
+        strokeWidth="3.6"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M61 27C66 19 70 14 75 11M66 19C64 14 62 11 60 9M69 15C73 16 76 18 78 20"
+        stroke="#5c3114"
+        strokeWidth="3.6"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+
+      {/* Plush ears */}
+      <ellipse cx="33" cy="34" rx="8.5" ry="4.5" transform="rotate(-24 33 34)" fill="#8c5024" />
+      <ellipse cx="33.5" cy="34.5" rx="4.8" ry="2.2" transform="rotate(-24 33.5 34.5)" fill="#e8b892" />
+      <ellipse cx="67" cy="34" rx="8.5" ry="4.5" transform="rotate(24 67 34)" fill="#8c5024" />
+      <ellipse cx="66.5" cy="34.5" rx="4.8" ry="2.2" transform="rotate(24 66.5 34.5)" fill="#e8b892" />
+
+      {/* Sitting plush body */}
+      <ellipse cx="50" cy="71" rx="20" ry="16" fill="url(#deer-fur)" />
+      <ellipse cx="50" cy="72" rx="11" ry="10.5" fill="#f1cfa8" opacity="0.85" />
+      {/* Little hooves */}
+      <ellipse cx="36" cy="82" rx="6.5" ry="4.2" fill="#3f210d" />
+      <ellipse cx="64" cy="82" rx="6.5" ry="4.2" fill="#3f210d" />
+
+      {/* Red & gold holiday scarf */}
+      <path
+        d="M32 56C40 62 60 62 68 56C69 60 66 64 59 65C50 67 40 66 33 63C31 61 31 58 32 56Z"
+        fill="#dc2626"
+      />
+      <path d="M40 59L43 65M51 60L53 66M60 58L62 64" stroke="#f5c451" strokeWidth="2" strokeLinecap="round" />
+      <path d="M58 63L65 76L56 77L53 65Z" fill="#b91c1c" />
+      <path d="M56 71L62 70" stroke="#f5c451" strokeWidth="1.8" strokeLinecap="round" />
+
+      {/* Reindeer head */}
+      <ellipse cx="50" cy="43" rx="18" ry="16.5" fill="url(#deer-fur)" />
+      {/* Soft muzzle */}
+      <ellipse cx="50" cy="49.5" rx="11.5" ry="8" fill="url(#deer-muzzle)" />
+      {/* Cute eyes */}
+      <circle cx="42.5" cy="40.5" r="2.6" fill="#1e1b18" />
+      <circle cx="57.5" cy="40.5" r="2.6" fill="#1e1b18" />
+      <circle cx="43.3" cy="39.5" r="0.95" fill="#ffffff" />
+      <circle cx="58.3" cy="39.5" r="0.95" fill="#ffffff" />
+      {/* Glowing Rudolph red nose */}
+      <circle cx="50" cy="46.5" r="4.8" fill="url(#deer-nose)" />
+      <circle cx="48.5" cy="44.8" r="1.4" fill="#ffffff" opacity="0.85" />
+      {/* Happy plush smile */}
+      <path d="M46 53C48 55 52 55 54 53" stroke="#5c3114" strokeWidth="1.5" strokeLinecap="round" />
+
+      {/* Pile of crisp snowballs beside reindeer */}
+      <circle cx="94" cy="77" r="11" fill="url(#snowball-grad)" stroke="#bfdbfe" strokeWidth="0.8" />
+      <circle cx="90.5" cy="73" r="3" fill="#ffffff" opacity="0.85" />
+      <circle cx="111" cy="80" r="8.5" fill="url(#snowball-grad)" stroke="#bfdbfe" strokeWidth="0.8" />
+      <circle cx="108.5" cy="77" r="2.2" fill="#ffffff" opacity="0.85" />
+      <circle cx="102" cy="69" r="7.2" fill="url(#snowball-grad)" stroke="#bfdbfe" strokeWidth="0.8" />
+      <circle cx="100" cy="66.5" r="2" fill="#ffffff" opacity="0.9" />
+    </svg>
+  );
+}
+
+/** Velvet Secret Santa gift sack overflowing with presents, candy cane & snowballs (bottom-right) */
+function SantaGiftSackAndSnowballsSvg({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 136 102" fill="none" aria-hidden="true" className={className}>
+      <defs>
+        <radialGradient id="sack-velvet" cx="38%" cy="32%" r="72%">
+          <stop offset="0%" stopColor="#ef4444" />
+          <stop offset="52%" stopColor="#b91c1c" />
+          <stop offset="100%" stopColor="#690814" />
+        </radialGradient>
+        <linearGradient id="sack-gold" x1="40" y1="30" x2="96" y2="52" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#fef08a" />
+          <stop offset="55%" stopColor="#f5c451" />
+          <stop offset="100%" stopColor="#b45309" />
+        </linearGradient>
+        <linearGradient id="gift-box-teal" x1="34" y1="12" x2="66" y2="44" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#2dd4bf" />
+          <stop offset="100%" stopColor="#0f766e" />
+        </linearGradient>
+        <radialGradient id="sack-snowball" cx="35%" cy="30%" r="70%">
+          <stop offset="0%" stopColor="#ffffff" />
+          <stop offset="65%" stopColor="#e6f2ff" />
+          <stop offset="100%" stopColor="#9ec2e6" />
+        </radialGradient>
+      </defs>
+
+      {/* Soft ground shadow */}
+      <ellipse cx="74" cy="92" rx="52" ry="7.5" fill="rgba(0,0,0,0.48)" />
+
+      {/* Gift box peeking out of sack (left) */}
+      <g transform="rotate(-14 52 26)">
+        <rect x="38" y="14" width="28" height="26" rx="4" fill="url(#gift-box-teal)" stroke="#0d9488" strokeWidth="1" />
+        <rect x="49" y="14" width="6" height="26" fill="#f5c451" />
+        <rect x="38" y="24" width="28" height="5" fill="#f5c451" />
+        <path d="M52 14C48 8 42 9 44 14M52 14C56 8 62 9 60 14" stroke="#fde047" strokeWidth="2.4" strokeLinecap="round" />
+      </g>
+
+      {/* Candy cane peeking out of sack (right) */}
+      <g transform="rotate(18 92 24)">
+        <path
+          d="M84 44V18C84 11 96 11 96 18"
+          stroke="#ffffff"
+          strokeWidth="6.5"
+          strokeLinecap="round"
+        />
+        <path
+          d="M84 44V18C84 11 96 11 96 18"
+          stroke="#e11d48"
+          strokeWidth="6.5"
+          strokeLinecap="round"
+          strokeDasharray="4.5 5.5"
+        />
+      </g>
+
+      {/* Little golden star gift peeking center */}
+      <path
+        d="M72 13L74.8 19.5L81.8 20.2L76.4 24.8L78 31.6L72 28L66 31.6L67.6 24.8L62.2 20.2L69.2 19.5Z"
+        fill="#fde047"
+        stroke="#b45309"
+        strokeWidth="0.8"
+      />
+
+      {/* Ruffled velvet sack neck */}
+      <path
+        d="M46 32C54 27 88 27 96 32L90 45H52L46 32Z"
+        fill="#991b1b"
+      />
+
+      {/* Plump velvet Secret Santa sack body */}
+      <path
+        d="M52 43C36 51 28 68 35 82C41 92 58 95 76 95C94 95 110 91 115 80C121 67 112 50 90 43H52Z"
+        fill="url(#sack-velvet)"
+      />
+      {/* Velvet highlight fold */}
+      <path
+        d="M48 53C41 62 40 73 46 82"
+        stroke="rgba(255,220,225,0.28)"
+        strokeWidth="4"
+        strokeLinecap="round"
+      />
+      {/* Subtle golden snowflake emblem on sack */}
+      <g stroke="#fde047" strokeWidth="1.5" strokeLinecap="round" opacity="0.72">
+        <path d="M74 62V78M66 70H82M68.5 64.5L79.5 75.5M79.5 64.5L68.5 75.5" />
+      </g>
+
+      {/* Golden tie cord & bow around sack neck */}
+      <rect x="49" y="40" width="44" height="6.5" rx="3.2" fill="url(#sack-gold)" />
+      <path
+        d="M71 45C64 49 58 55 59 60M71 45C78 49 84 55 83 60"
+        stroke="#f5c451"
+        strokeWidth="2.8"
+        strokeLinecap="round"
+      />
+      <circle cx="71" cy="43.5" r="4" fill="#fef08a" stroke="#b45309" strokeWidth="0.9" />
+
+      {/* Snowballs tucked in front-left of the gift sack */}
+      <circle cx="25" cy="83" r="9.5" fill="url(#sack-snowball)" stroke="#bfdbfe" strokeWidth="0.8" />
+      <circle cx="22" cy="79.5" r="2.6" fill="#ffffff" opacity="0.85" />
+      <circle cx="12" cy="87" r="6.8" fill="url(#sack-snowball)" stroke="#bfdbfe" strokeWidth="0.8" />
+      <circle cx="10" cy="84.5" r="1.8" fill="#ffffff" opacity="0.85" />
+    </svg>
+  );
+}
+
 export function DetectiveRevealTab({
   groupId,
   status,
   isOrganizer,
+  progress,
   onRevealed,
 }: DetectiveRevealTabProps) {
   const { t } = useTranslation();
@@ -548,20 +765,45 @@ export function DetectiveRevealTab({
     }) ?? null;
 
   const solvedSanta = data?.solvedSanta ?? null;
+  const giftsReceivedCount = data?.giftsReceivedCount ?? progress?.received ?? 0;
+  const giftsTotalCount = data?.giftsTotalCount ?? progress?.total ?? 0;
+  const allGiftsReceived =
+    data?.allGiftsReceived !== undefined
+      ? data.allGiftsReceived
+      : giftsTotalCount > 0
+        ? giftsReceivedCount >= giftsTotalCount
+        : true;
+  const isLockedByGifts =
+    status === 'DRAWN' &&
+    (data?.guessLockReason === 'GIFTS_NOT_ALL_RECEIVED' || data?.allGiftsReceived === false);
+
   const canGuess =
     status === 'DRAWN' &&
     !data?.hasSolved &&
+    !isLockedByGifts &&
     (data?.attemptsRemaining ?? 0) > 0 &&
     Boolean(data?.canGuessNow);
   const countdownText = formatCountdown(data?.nextGuessAt ?? null);
+  const giftsProgressLabel = t('detective.giftsNotAllReceivedTitle', {
+    received: giftsReceivedCount,
+    total: giftsTotalCount,
+    defaultValue: `Получено подарков: ${giftsReceivedCount} из ${giftsTotalCount}`,
+  });
   const lockMessage = !canGuess
-    ? data?.guessLockReason === 'INITIAL_LOCK'
-      ? `🔒 Первая попытка через ${countdownText}`
-      : data?.guessLockReason === 'COOLDOWN'
-        ? `⏳ Следующая попытка через ${countdownText}`
-        : (data?.attemptsRemaining ?? 0) <= 0 && !data?.hasSolved
-          ? t('detective.outOfAttempts', { defaultValue: 'Попытки закончились — ждём ведущего' })
-          : null
+    ? isLockedByGifts
+      ? `🎁 ${giftsProgressLabel} — ${t('detective.giftsNotAllReceivedDesc', {
+          received: giftsReceivedCount,
+          total: giftsTotalCount,
+          defaultValue:
+            'Точная проверка своего Тайного Санты откроется, как только все участники получат подарки.',
+        })}`
+      : data?.guessLockReason === 'INITIAL_LOCK'
+        ? `🔒 Первая попытка через ${countdownText}`
+        : data?.guessLockReason === 'COOLDOWN'
+          ? `⏳ Следующая попытка через ${countdownText}`
+          : (data?.attemptsRemaining ?? 0) <= 0 && !data?.hasSolved
+            ? t('detective.outOfAttempts', { defaultValue: 'Попытки закончились — ждём ведущего' })
+            : null
     : null;
 
   // Build the 4 white clue sheets on the corkboard from unlocked mini-game clues + any existing rounds
@@ -667,7 +909,7 @@ export function DetectiveRevealTab({
       )}
 
       {/* === NEW YEAR DETECTIVE CORKBOARD + WOODEN DESK === */}
-      <div className="relative pt-6">
+      <div className="relative pt-6 pb-4">
         {/* Realistic Velvet Santa Hat draped & hanging over the top-right corner */}
         <SantaHatSvg className="pointer-events-none absolute -right-5 -top-4 z-40 h-32 w-36 drop-shadow-[0_14px_18px_rgba(0,0,0,0.72)]" />
 
@@ -1074,6 +1316,10 @@ export function DetectiveRevealTab({
             <div className="h-5 w-2.5 rounded-b bg-gradient-to-b from-[#3d200d] to-[#1a0d04]" />
           </div>
         </div>
+
+        {/* Festive Bottom Props resting on the desk ledge: Plush Reindeer + Snowballs (left) & Santa's Gift Sack (right) */}
+        <ReindeerToyAndSnowballsSvg className="pointer-events-none select-none absolute -bottom-1 -left-2 z-30 h-20 w-28 drop-shadow-[0_10px_14px_rgba(0,0,0,0.68)]" />
+        <SantaGiftSackAndSnowballsSvg className="pointer-events-none select-none absolute -bottom-1 -right-2 z-30 h-20 w-28 drop-shadow-[0_10px_14px_rgba(0,0,0,0.68)]" />
       </div>
 
       {/* Extra Clue Rounds (if organizer created 5-6 waves) */}
@@ -1155,29 +1401,55 @@ export function DetectiveRevealTab({
                     triggerHaptic('selection');
                     setGuessModalOpen(true);
                   }}
-                  className="flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-festive-red to-rose-600 py-3 text-xs font-extrabold text-white shadow-lg shadow-festive-red/25 transition hover:brightness-110 active:scale-[0.99] disabled:opacity-45"
+                  className="flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-festive-red to-rose-600 py-3 text-xs font-extrabold text-white shadow-lg shadow-festive-red/25 transition hover:brightness-110 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-45"
                 >
                   <Search className="h-4 w-4" />
                   <span>
                     {canGuess
                       ? t('detective.guessButton', { defaultValue: 'Угадать своего Тайного Санту' })
-                      : data?.guessLockReason === 'INITIAL_LOCK'
-                        ? `🔒 Первая попытка через ${countdownText}`
-                        : data?.guessLockReason === 'COOLDOWN'
-                          ? `⏳ Следующая попытка через ${countdownText}`
-                          : t('detective.outOfAttempts', {
-                              defaultValue: 'Попытки закончились — ждём ведущего',
-                            })}
+                      : isLockedByGifts
+                        ? `🔒 ${giftsProgressLabel}`
+                        : data?.guessLockReason === 'INITIAL_LOCK'
+                          ? `🔒 Первая попытка через ${countdownText}`
+                          : data?.guessLockReason === 'COOLDOWN'
+                            ? `⏳ Следующая попытка через ${countdownText}`
+                            : t('detective.outOfAttempts', {
+                                defaultValue: 'Попытки закончились — ждём ведущего',
+                              })}
                   </span>
                 </button>
 
-                {!canGuess && data?.guessLockReason && (
+                {!canGuess && isLockedByGifts ? (
+                  <div className="rounded-2xl border border-festive-gold/30 bg-festive-gold/10 p-3 space-y-2 text-center">
+                    <p className="text-xs font-extrabold text-festive-gold">
+                      🎁 {giftsProgressLabel}
+                    </p>
+                    {giftsTotalCount > 0 && (
+                      <div className="h-1.5 overflow-hidden rounded-full bg-white/10">
+                        <div
+                          className="h-full rounded-full bg-gradient-to-r from-festive-gold to-emerald-400 transition-all duration-500"
+                          style={{
+                            width: `${Math.round((giftsReceivedCount / giftsTotalCount) * 100)}%`,
+                          }}
+                        />
+                      </div>
+                    )}
+                    <p className="text-[11px] leading-relaxed text-amber-100/90">
+                      {t('detective.giftsNotAllReceivedDesc', {
+                        received: giftsReceivedCount,
+                        total: giftsTotalCount,
+                        defaultValue:
+                          'Точная проверка своего Тайного Санты откроется, как только все участники получат подарки. А пока собирай улики в мини-играх и отмечай подозреваемых на доске!',
+                      })}
+                    </p>
+                  </div>
+                ) : !canGuess && data?.guessLockReason ? (
                   <p className="text-center text-[11px] leading-relaxed text-amber-200/85">
                     {data.guessLockReason === 'INITIAL_LOCK'
                       ? `Первые ${Math.round((data.guessUnlockDelayHours || 48) / 24) || 2} дн. после жеребьёвки угадывать нельзя — собирай улики!`
                       : `Попытка перезаряжается каждые ${Math.round((data.guessCooldownHours || 48) / 24) || 2} дн. — скоро откроется новая!`}
                   </p>
-                )}
+                ) : null}
 
                 {(data?.myGuesses.length ?? 0) > 0 && (
                   <div className="flex flex-wrap gap-1.5 pt-0.5">
@@ -1196,10 +1468,9 @@ export function DetectiveRevealTab({
             )}
           </div>
 
-          {/* === DETECTIVE MINI-GAMES (Soft Non-Spoiling Clues + Write to Santa) === */}
+          {/* === DETECTIVE MINI-GAMES (Soft Non-Spoiling Clues) === */}
           {data && (
             <DetectiveMiniGamesSection
-              groupId={groupId}
               miniGames={data.miniGames ?? []}
               vibe={
                 data.vibe ?? {
@@ -1211,8 +1482,6 @@ export function DetectiveRevealTab({
                   matchCount: null,
                 }
               }
-              santaChatQuota={data.santaChatQuota ?? { allowed: 0, used: 0, remaining: 0 }}
-              onSantaMessageSent={loadDetective}
               onCompleteSoloGame={handleCompleteSoloGame}
               onScratchReward={handleScratchReward}
               onSubmitSantaVibe={handleSubmitSantaVibe}
@@ -1391,14 +1660,31 @@ export function DetectiveRevealTab({
 
           {/* Final Reveal Button (when DRAWN) */}
           {status === 'DRAWN' && (
-            <button
-              type="button"
-              onClick={() => setConfirmRevealOpen(true)}
-              className="flex w-full items-center justify-center gap-2 rounded-2xl border border-festive-gold/50 bg-gradient-to-r from-festive-gold to-amber-400 py-3 text-xs font-extrabold text-winter-950 shadow-lg shadow-festive-gold/20 transition hover:brightness-105"
-            >
-              <Sparkles className="h-4 w-4" />
-              <span>{t('reveal.openButton')}</span>
-            </button>
+            <div className="space-y-2">
+              {!allGiftsReceived && giftsTotalCount > 0 && (
+                <div className="rounded-2xl border border-festive-gold/30 bg-winter-950/70 px-3.5 py-2.5 text-center space-y-1">
+                  <p className="text-[11px] font-extrabold text-festive-gold">
+                    🎁 {giftsProgressLabel}
+                  </p>
+                  <p className="text-[11px] leading-relaxed text-slate-300">
+                    {t('reveal.waitingAllGifts', {
+                      received: giftsReceivedCount,
+                      total: giftsTotalCount,
+                      defaultValue: `Раскрытие откроется, как только все участники отметят, что получили подарок (${giftsReceivedCount} из ${giftsTotalCount}).`,
+                    })}
+                  </p>
+                </div>
+              )}
+              <button
+                type="button"
+                disabled={!allGiftsReceived}
+                onClick={() => setConfirmRevealOpen(true)}
+                className="flex w-full items-center justify-center gap-2 rounded-2xl border border-festive-gold/50 bg-gradient-to-r from-festive-gold to-amber-400 py-3 text-xs font-extrabold text-winter-950 shadow-lg shadow-festive-gold/20 transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-45"
+              >
+                <Sparkles className="h-4 w-4" />
+                <span>{t('reveal.openButton')}</span>
+              </button>
+            </div>
           )}
         </div>
       )}
@@ -1409,6 +1695,12 @@ export function DetectiveRevealTab({
           groupId={groupId}
           status={status}
           isOrganizer={isOrganizer}
+          progress={
+            progress ??
+            (giftsTotalCount > 0
+              ? { total: giftsTotalCount, received: giftsReceivedCount }
+              : undefined)
+          }
           onRevealed={onRevealed}
         />
       )}

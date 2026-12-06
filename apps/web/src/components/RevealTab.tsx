@@ -20,6 +20,11 @@ interface RevealTabProps {
   groupId: string;
   status: 'OPEN' | 'DRAWN' | 'REVEALED';
   isOrganizer: boolean;
+  progress?: {
+    total: number;
+    bought?: number;
+    received: number;
+  };
   onRevealed: () => Promise<void>;
 }
 
@@ -59,7 +64,7 @@ function formatLocalizedQuote(text: string, lang: string): string {
   return `«${text}»`;
 }
 
-export function RevealTab({ groupId, status, isOrganizer, onRevealed }: RevealTabProps) {
+export function RevealTab({ groupId, status, isOrganizer, progress, onRevealed }: RevealTabProps) {
   const { t, i18n } = useTranslation();
   const prefersReducedMotion = useReducedMotion();
 
@@ -245,6 +250,10 @@ export function RevealTab({ groupId, status, isOrganizer, onRevealed }: RevealTa
   };
 
   if (status !== 'REVEALED') {
+    const receivedCount = progress?.received ?? 0;
+    const totalCount = progress?.total ?? 0;
+    const waitingAllGifts = totalCount > 0 && receivedCount < totalCount;
+
     return (
       <div className="glass-card rounded-3xl p-8 text-center space-y-4">
         <div className="text-4xl" aria-hidden="true">
@@ -254,6 +263,36 @@ export function RevealTab({ groupId, status, isOrganizer, onRevealed }: RevealTa
         <p className="mx-auto max-w-md text-xs leading-relaxed text-slate-300">
           {t('reveal.preDesc')}
         </p>
+
+        {totalCount > 0 && (
+          <div className="mx-auto max-w-sm rounded-2xl border border-festive-gold/30 bg-festive-gold/10 px-4 py-3 space-y-2">
+            <p className="text-xs font-extrabold text-festive-gold">
+              🎁{' '}
+              {t('detective.giftsNotAllReceivedTitle', {
+                received: receivedCount,
+                total: totalCount,
+                defaultValue: `Получено подарков: ${receivedCount} из ${totalCount}`,
+              })}
+            </p>
+            <div className="h-1.5 overflow-hidden rounded-full bg-white/10">
+              <div
+                className="h-full rounded-full bg-gradient-to-r from-festive-gold to-emerald-400 transition-all duration-500"
+                style={{
+                  width: `${Math.round((receivedCount / totalCount) * 100)}%`,
+                }}
+              />
+            </div>
+            {waitingAllGifts && (
+              <p className="text-[11px] leading-relaxed text-amber-100/90">
+                {t('reveal.waitingAllGifts', {
+                  received: receivedCount,
+                  total: totalCount,
+                  defaultValue: `Раскрытие откроется, как только все участники отметят, что получили подарок (${receivedCount} из ${totalCount}).`,
+                })}
+              </p>
+            )}
+          </div>
+        )}
 
         {error && (
           <div
@@ -267,9 +306,9 @@ export function RevealTab({ groupId, status, isOrganizer, onRevealed }: RevealTa
         {isOrganizer ? (
           <button
             type="button"
-            disabled={triggering}
+            disabled={triggering || waitingAllGifts}
             onClick={() => setConfirmRevealOpen(true)}
-            className="inline-flex items-center gap-2 rounded-2xl bg-gradient-to-r from-festive-gold to-amber-400 px-6 py-3 text-sm font-extrabold text-winter-950 shadow-lg shadow-festive-gold/25 transition hover:brightness-105 disabled:opacity-60"
+            className="inline-flex items-center gap-2 rounded-2xl bg-gradient-to-r from-festive-gold to-amber-400 px-6 py-3 text-sm font-extrabold text-winter-950 shadow-lg shadow-festive-gold/25 transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {triggering ? (
               <Loader2 className="h-4 w-4 animate-spin" />
@@ -279,7 +318,15 @@ export function RevealTab({ groupId, status, isOrganizer, onRevealed }: RevealTa
             <span>{t('reveal.openButton')}</span>
           </button>
         ) : (
-          <p className="text-xs font-medium text-festive-gold">{t('reveal.waitingOrganizer')}</p>
+          <p className="text-xs font-medium text-festive-gold">
+            {waitingAllGifts
+              ? t('reveal.waitingAllGifts', {
+                  received: receivedCount,
+                  total: totalCount,
+                  defaultValue: `Раскрытие откроется, как только все участники отметят, что получили подарок (${receivedCount} из ${totalCount}).`,
+                })
+              : t('reveal.waitingOrganizer')}
+          </p>
         )}
 
         <ConfirmModal

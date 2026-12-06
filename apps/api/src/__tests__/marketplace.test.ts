@@ -327,4 +327,40 @@ describe('parseMarketplaceUrl HTML, JSON-LD, and URL slug parsing', () => {
     expect(parsedUnsafeImg.title).toBe('Safe Item');
     expect(parsedUnsafeImg.imageUrl).toBeNull();
   });
+
+  it('extracts price, title, and CDN image from Kaspi embedded BACKEND.components.item script when JSON-LD is absent', async () => {
+    vi.spyOn(dns, 'lookup').mockResolvedValue([
+      { address: '93.184.216.34', family: 4 },
+    ] as unknown as Awaited<ReturnType<typeof dns.lookup>>);
+
+    const kaspiHtml = `<!doctype html>
+      <html>
+        <head><title>Купить товар в Алматы - Kaspi.kz</title></head>
+        <body>
+          <script>
+            BACKEND.components.item = {
+              "card": {
+                "title": "Наушники Apple AirPods Pro 2",
+                "promoConditions": []
+              },
+              "unitSalePrice": 149990,
+              "galleryImages": [{"large": "https://resources.cdn-kaspi.kz/img/m/p/h1/airpods.jpg"}]
+            };
+          </script>
+        </body>
+      </html>`;
+
+    mockHttpsSequence([{ statusCode: 200, body: kaspiHtml }]);
+
+    const result = await parseMarketplaceUrl('https://kaspi.kz/shop/p/apple-airpods-pro-2-106362968/');
+    expect(result).toEqual({
+      title: 'Наушники Apple AirPods Pro 2',
+      price: 149990,
+      currency: 'KZT',
+      imageUrl: 'https://resources.cdn-kaspi.kz/img/m/p/h1/airpods.jpg',
+      marketplace: 'kaspi',
+      url: 'https://kaspi.kz/shop/p/apple-airpods-pro-2-106362968/',
+      partial: false,
+    });
+  });
 });

@@ -3,7 +3,6 @@ import { useTranslation } from 'react-i18next';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   ArrowRight,
-  Bot,
   CheckCircle2,
   ExternalLink,
   Loader2,
@@ -134,6 +133,116 @@ function renderFormattedInline(text: string, keyPrefix: string, isUserBubble: bo
   }
 
   return nodes;
+}
+
+function ElfHelperSvg({ className }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 96 96"
+      fill="none"
+      aria-hidden="true"
+      className={className}
+    >
+      <defs>
+        <linearGradient id="elf-hat-grad" x1="18" y1="8" x2="78" y2="54" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#34d399" />
+          <stop offset="52%" stopColor="#059669" />
+          <stop offset="100%" stopColor="#065f46" />
+        </linearGradient>
+        <linearGradient id="elf-hat-band" x1="20" y1="42" x2="76" y2="54" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#ffffff" />
+          <stop offset="65%" stopColor="#e2e8f0" />
+          <stop offset="100%" stopColor="#cbd5e1" />
+        </linearGradient>
+        <radialGradient id="elf-face-grad" cx="46%" cy="38%" r="60%">
+          <stop offset="0%" stopColor="#ffe5cf" />
+          <stop offset="72%" stopColor="#f8c8a2" />
+          <stop offset="100%" stopColor="#e5a97c" />
+        </radialGradient>
+        <radialGradient id="elf-bell-grad" cx="35%" cy="30%" r="68%">
+          <stop offset="0%" stopColor="#fef08a" />
+          <stop offset="60%" stopColor="#f5c451" />
+          <stop offset="100%" stopColor="#b45309" />
+        </radialGradient>
+        <linearGradient id="elf-collar-grad" x1="22" y1="74" x2="74" y2="92" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#ef4444" />
+          <stop offset="100%" stopColor="#991b1b" />
+        </linearGradient>
+      </defs>
+
+      {/* Festive sparkles around the elf */}
+      <path d="M13 24L15 28L19 30L15 32L13 36L11 32L7 30L11 28Z" fill="#fde047" opacity="0.9" />
+      <circle cx="83" cy="36" r="2.2" fill="#fde047" opacity="0.85" />
+      <circle cx="19" cy="14" r="1.7" fill="#6ee7b7" opacity="0.85" />
+
+      {/* Pointed elf ears */}
+      <path d="M24 57C14 54 11 49 12 46C16 45 22 48 26 52Z" fill="#f3bd93" stroke="#d99666" strokeWidth="1" />
+      <path d="M72 57C82 54 85 49 84 46C80 45 74 48 70 52Z" fill="#f3bd93" stroke="#d99666" strokeWidth="1" />
+
+      {/* Festive red tunic shoulders & zigzag elf collar */}
+      <path d="M26 88C28 77 37 73 48 73C59 73 68 77 70 88H26Z" fill="url(#elf-collar-grad)" />
+      <path
+        d="M27 77L34 83L41 77L48 84L55 77L62 83L69 77L65 73H31L27 77Z"
+        fill="#10b981"
+        stroke="#047857"
+        strokeWidth="0.9"
+      />
+      <circle cx="48" cy="83" r="2.4" fill="url(#elf-bell-grad)" />
+
+      {/* Warm friendly face */}
+      <ellipse cx="48" cy="59" rx="22" ry="19.5" fill="url(#elf-face-grad)" />
+
+      {/* Soft chestnut bangs peeking under hat */}
+      <path
+        d="M29 48C33 44 39 43 44 47C47 43 53 43 57 47C61 44 65 45 67 49C62 48 58 49 54 51C50 48 45 48 41 51C36 49 32 49 29 48Z"
+        fill="#7c4a26"
+      />
+
+      {/* Twinkling eyes */}
+      <circle cx="39.5" cy="57.5" r="2.8" fill="#1e293b" />
+      <circle cx="56.5" cy="57.5" r="2.8" fill="#1e293b" />
+      <circle cx="40.5" cy="56.4" r="1" fill="#ffffff" />
+      <circle cx="57.5" cy="56.4" r="1" fill="#ffffff" />
+
+      {/* Rosy winter cheeks & cute nose */}
+      <ellipse cx="33.5" cy="63" rx="4.2" ry="2.4" fill="#fb7185" opacity="0.45" />
+      <ellipse cx="62.5" cy="63" rx="4.2" ry="2.4" fill="#fb7185" opacity="0.45" />
+      <ellipse cx="48" cy="61" rx="2.3" ry="1.8" fill="#e59a6f" />
+
+      {/* Warm happy smile */}
+      <path
+        d="M41.5 66C44 69.5 52 69.5 54.5 66"
+        stroke="#7c2d12"
+        strokeWidth="2.1"
+        strokeLinecap="round"
+      />
+
+      {/* Tall tilted emerald elf hat */}
+      <path
+        d="M24 46C26 24 44 10 66 13C76 14 82 20 84 27C77 24 71 25 66 30C63 34 65 40 70 46H24Z"
+        fill="url(#elf-hat-grad)"
+      />
+      {/* Red festive stripe on hat */}
+      <path
+        d="M30 37C41 31 54 31 66 36"
+        stroke="#ef4444"
+        strokeWidth="3.5"
+        strokeLinecap="round"
+        opacity="0.9"
+      />
+      {/* Golden jingle bell on hat tip */}
+      <circle cx="84.5" cy="27.5" r="5" fill="url(#elf-bell-grad)" stroke="#92400e" strokeWidth="0.8" />
+      <path d="M82 28.5C83.8 29.8 85.4 29.8 87 28.5" stroke="#78350f" strokeWidth="1" strokeLinecap="round" />
+
+      {/* Fluffy white fur trim band */}
+      <path
+        d="M22 45C20 48 22 52 26 52C31 53 38 51 48 51C58 51 65 53 70 52C74 52 76 48 74 45C68 42 58 41 48 41C38 41 28 42 22 45Z"
+        fill="url(#elf-hat-band)"
+        stroke="#cbd5e1"
+        strokeWidth="0.9"
+      />
+    </svg>
+  );
 }
 
 export function AiWishlistTab({
@@ -267,37 +376,41 @@ export function AiWishlistTab({
   ];
 
   return (
-    <div className="glass-card relative flex h-[calc(100dvh-132px)] min-h-[520px] max-h-[820px] flex-col overflow-hidden rounded-[26px]">
-      {/* Ultra-Compact 1-Row AI Header Bar (~44px) so chat gets maximum height */}
-      <div className="flex items-center justify-between gap-2 border-b border-white/10 bg-winter-950/60 px-3.5 py-2">
-        <div className="flex min-w-0 items-center gap-2">
-          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl border border-festive-gold/35 bg-festive-gold/15 text-festive-gold">
-            <Bot className="h-4 w-4" />
-          </span>
+    <div className="relative pt-6">
+      {/* Cheerful Christmas Elf Helper peeking above the AI chat */}
+      <div className="pointer-events-none absolute -top-2 left-4 z-20 flex items-end gap-2">
+        <ElfHelperSvg className="h-16 w-16 drop-shadow-[0_10px_14px_rgba(0,0,0,0.65)]" />
+        <div className="mb-3 rounded-full border border-emerald-400/35 bg-emerald-950/90 px-2.5 py-0.5 text-[10px] font-bold text-emerald-200 shadow-lg backdrop-blur-md">
+          🧝 {t('aiTab.elfBadge', { defaultValue: 'Эльф-помощник Санты' })}
+        </div>
+      </div>
+
+      <div className="glass-card relative flex h-[calc(100dvh-156px)] min-h-[500px] max-h-[800px] flex-col overflow-hidden rounded-[26px]">
+        {/* Compact Elf Assistant Header Bar */}
+        <div className="flex items-center justify-between gap-2 border-b border-white/10 bg-winter-950/65 px-3.5 py-2.5 pl-[82px]">
           <div className="flex min-w-0 items-center gap-1.5">
             <span className="truncate text-xs font-extrabold text-white">
-              {t('group.tabs.aiShort', { defaultValue: 'ИИ' })}
+              {t('aiTab.elfTitle', { defaultValue: 'Эльф-вишлист' })}
             </span>
             <span className="rounded-full bg-festive-gold/15 px-2 py-0.5 text-[10px] font-bold text-festive-gold">
               {formattedBudget}
             </span>
           </div>
-        </div>
 
-        {onGoToWishlist && (
-          <button
-            type="button"
-            onClick={() => {
-              triggerHaptic('selection');
-              onGoToWishlist();
-            }}
-            className="inline-flex shrink-0 items-center gap-1 rounded-full border border-white/10 bg-white/5 px-2.5 py-1 text-[11px] font-bold text-slate-200 transition hover:border-festive-gold/40 hover:text-festive-gold"
-          >
-            <span>{t('aiTab.viewWishlist', { defaultValue: 'Вишлист' })}</span>
-            <ArrowRight className="h-3 w-3" />
-          </button>
-        )}
-      </div>
+          {onGoToWishlist && (
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('selection');
+                onGoToWishlist();
+              }}
+              className="inline-flex shrink-0 items-center gap-1 rounded-full border border-white/10 bg-white/5 px-2.5 py-1 text-[11px] font-bold text-slate-200 transition hover:border-festive-gold/40 hover:text-festive-gold"
+            >
+              <span>{t('aiTab.viewWishlist', { defaultValue: 'Вишлист' })}</span>
+              <ArrowRight className="h-3 w-3" />
+            </button>
+          )}
+        </div>
 
       {/* Floating Cloud Notification ("облачко") that rises upward and fades out */}
       <div className="pointer-events-none absolute inset-x-3 top-14 z-30 flex justify-center">
@@ -446,6 +559,7 @@ export function AiWishlistTab({
             {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
           </button>
         </form>
+      </div>
       </div>
     </div>
   );

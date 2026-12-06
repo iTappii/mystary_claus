@@ -28,7 +28,7 @@ interface PinnedHttpResponse {
 }
 
 const MAX_REDIRECTS = 3;
-const MAX_BODY_BYTES = 220_000;
+const MAX_BODY_BYTES = 450_000;
 const MAX_RAW_BYTES = MAX_BODY_BYTES * 2;
 const SSRF_ERROR_CODES = new Set(['INVALID_URL', 'INVALID_PROTOCOL', 'FORBIDDEN_HOST']);
 
@@ -505,6 +505,40 @@ function parseJsonLdProduct(html: string): {
   return {};
 }
 
+function parseKaspiEmbeddedProduct(html: string): {
+  title?: string;
+  price?: number;
+  imageUrl?: string;
+} {
+  // Kaspi embeds product metadata in inline script blocks (BACKEND.components.item)
+  const pricePatterns = [
+    /"unitSalePrice"\s*:\s*(\d+(?:\.\d+)?)/,
+    /"unitPrice"\s*:\s*(\d+(?:\.\d+)?)/,
+    /"promoPrice"\s*:\s*(\d+(?:\.\d+)?)/,
+  ];
+  let price: number | undefined;
+  for (const re of pricePatterns) {
+    const m = html.match(re);
+    if (m?.[1]) {
+      const n = Number(m[1]);
+      if (Number.isFinite(n) && n > 0) {
+        price = Math.round(n);
+        break;
+      }
+    }
+  }
+
+  const titleMatch = html.match(/"card"\s*:\s*\{[\s\S]{0,600}?"title"\s*:\s*"([^"\\]{2,200})"/);
+  const title = titleMatch?.[1] ? decodeHtmlEntities(titleMatch[1]) : undefined;
+
+  const imgMatch = html.match(
+    /"large"\s*:\s*"(https:\/\/resources\.cdn-kaspi\.kz\/[^"\\]+)"/,
+  );
+  const imageUrl = imgMatch?.[1];
+
+  return { title, price, imageUrl };
+}
+
 function resolveSafeImageUrl(raw: string | null | undefined, baseUrl: URL): string | null {
   if (!raw) return null;
   try {
@@ -675,19 +709,21 @@ export async function parseMarketplaceUrl(
 
     const html = response.body;
     const ld = parseJsonLdProduct(html);
+    const kaspiEmbedded = marketplace === 'kaspi' ? parseKaspiEmbeddedProduct(html) : {};
     const ogTitle = parseMetaTag(html, 'og:title');
     const ogImage = parseMetaTag(html, 'og:image');
     const metaPrice = parseMetaTag(html, 'product:price:amount');
     const titleTagMatch = html.match(/<title[^>]*>([^<]+)<\/title>/i);
     const pageTitle = titleTagMatch?.[1] ? decodeHtmlEntities(titleTagMatch[1]) : null;
 
-    const rawTitle = ld.title || ogTitle || pageTitle;
+    const rawTitle = ld.title || kaspiEmbedded.title || ogTitle || pageTitle;
     const isBlockedPage =
       !rawTitle ||
       /just a moment|cloudflare|access denied|captcha|бот|проверка/i.test(rawTitle);
 
     const price =
       ld.price ??
+      kaspiEmbedded.price ??
       (metaPrice && Number.isFinite(Number(metaPrice)) ? Math.round(Number(metaPrice)) : null);
 
     const currency: Currency =
@@ -695,7 +731,7 @@ export async function parseMarketplaceUrl(
 
     const safeImageUrl = isBlockedPage
       ? null
-      : resolveSafeImageUrl(ld.imageUrl || ogImage, currentUrl);
+      : resolveSafeImageUrl(ld.imageUrl || kaspiEmbedded.imageUrl || ogImage, currentUrl);
 
     return {
       title: isBlockedPage ? fallbackTitle : rawTitle.slice(0, 180),

@@ -182,17 +182,26 @@ function computeGuessWindow(params: {
   status: string;
   hasSolved: boolean;
   attemptsRemaining: number;
+  allGiftsReceived: boolean;
   drawCreatedAt: Date | null;
   lastGuessAt: Date | null;
   unlockDelayHours: number;
   cooldownHours: number;
 }): {
   canGuessNow: boolean;
-  guessLockReason: 'INITIAL_LOCK' | 'COOLDOWN' | null;
+  guessLockReason: 'GIFTS_NOT_ALL_RECEIVED' | 'INITIAL_LOCK' | 'COOLDOWN' | null;
   nextGuessAt: string | null;
 } {
   if (params.status !== 'DRAWN' || params.hasSolved || params.attemptsRemaining <= 0) {
     return { canGuessNow: false, guessLockReason: null, nextGuessAt: null };
+  }
+
+  if (!params.allGiftsReceived) {
+    return {
+      canGuessNow: false,
+      guessLockReason: 'GIFTS_NOT_ALL_RECEIVED',
+      nextGuessAt: null,
+    };
   }
 
   const nowMs = Date.now();
@@ -296,6 +305,9 @@ export async function registerDetectiveRoutes(app: FastifyInstance): Promise<voi
           guessCooldownHours: group.guessCooldownHours,
           attemptsUsed: 0,
           attemptsRemaining: group.guessAttemptsLimit,
+          allGiftsReceived: false,
+          giftsReceivedCount: 0,
+          giftsTotalCount: 0,
           canGuessNow: false,
           guessLockReason: null,
           nextGuessAt: null,
@@ -333,7 +345,6 @@ export async function registerDetectiveRoutes(app: FastifyInstance): Promise<voi
             revealedSantaVibe: null,
             matchCount: null,
           },
-          santaChatQuota: { allowed: 0, used: 0, remaining: 0 },
           suspectMarks: [],
           ...(isOrganizer
             ? {
@@ -348,40 +359,49 @@ export async function registerDetectiveRoutes(app: FastifyInstance): Promise<voi
         };
       }
 
-      const [receivedAssignment, givenAssignment, myGuesses, suspectMarks] = await Promise.all([
-        prisma.assignment.findUnique({
-          where: { receiverMemberId: myMember.id },
-          include: {
-            giverMember: {
-              include: {
-                user: { select: { displayName: true, avatarUrl: true } },
+      const [receivedAssignment, givenAssignment, myGuesses, suspectMarks, groupAssignments] =
+        await Promise.all([
+          prisma.assignment.findUnique({
+            where: { receiverMemberId: myMember.id },
+            include: {
+              giverMember: {
+                include: {
+                  user: { select: { displayName: true, avatarUrl: true } },
+                },
+              },
+              detectiveClues: true,
+              miniGameProgresses: true,
+              vibeProfile: true,
+            },
+          }),
+          prisma.assignment.findUnique({
+            where: { giverMemberId: myMember.id },
+            include: {
+              detectiveClues: true,
+              vibeProfile: true,
+            },
+          }),
+          prisma.santaGuess.findMany({
+            where: { groupId, guesserMemberId: myMember.id },
+            orderBy: { createdAt: 'asc' },
+            include: {
+              guessedMember: {
+                include: { user: { select: { displayName: true, avatarUrl: true } } },
               },
             },
-            detectiveClues: true,
-            miniGameProgresses: true,
-            vibeProfile: true,
-          },
-        }),
-        prisma.assignment.findUnique({
-          where: { giverMemberId: myMember.id },
-          include: {
-            detectiveClues: true,
-            vibeProfile: true,
-          },
-        }),
-        prisma.santaGuess.findMany({
-          where: { groupId, guesserMemberId: myMember.id },
-          orderBy: { createdAt: 'asc' },
-          include: {
-            guessedMember: {
-              include: { user: { select: { displayName: true, avatarUrl: true } } },
-            },
-          },
-        }),
-        prisma.detectiveSuspectMark.findMany({
-          where: { groupId, ownerMemberId: myMember.id },
-        }),
-      ]);
+          }),
+          prisma.detectiveSuspectMark.findMany({
+            where: { groupId, ownerMemberId: myMember.id },
+          }),
+          prisma.assignment.findMany({
+            where: { groupId },
+            select: { giftReceived: true },
+          }),
+        ]);
+
+      const giftsTotalCount = groupAssignments.length;
+      const giftsReceivedCount = groupAssignments.filter((a) => a.giftReceived).length;
+      const allGiftsReceived = giftsTotalCount > 0 && giftsReceivedCount >= giftsTotalCount;
 
       const receivedClueByRound = new Map(
         (receivedAssignment?.detectiveClues ?? []).map((c) => [c.roundId, c]),
@@ -405,6 +425,7 @@ export async function registerDetectiveRoutes(app: FastifyInstance): Promise<voi
         status: group.status,
         hasSolved,
         attemptsRemaining,
+        allGiftsReceived,
         drawCreatedAt: receivedAssignment?.createdAt ?? null,
         lastGuessAt,
         unlockDelayHours: group.guessUnlockDelayHours,
@@ -517,19 +538,6 @@ export async function registerDetectiveRoutes(app: FastifyInstance): Promise<voi
         },
       );
 
-      const completedMiniGamesCount = miniGames.filter((g) => g.completed).length;
-      const santaChatUsed = receivedAssignment
-        ? await prisma.anonymousMessage.count({
-            where: { assignmentId: receivedAssignment.id, senderRole: 'RECEIVER' },
-          })
-        : 0;
-      const santaChatAllowed = completedMiniGamesCount * 2;
-      const santaChatQuota = {
-        allowed: santaChatAllowed,
-        used: santaChatUsed,
-        remaining: Math.max(0, santaChatAllowed - santaChatUsed),
-      };
-
       const mySantaAnswers = parseVibeAnswers(givenAssignment?.vibeProfile?.santaAnswers);
       const incomingSantaAnswers = parseVibeAnswers(receivedAssignment?.vibeProfile?.santaAnswers);
       const receiverVibeGuesses = parseVibeAnswers(receivedAssignment?.vibeProfile?.receiverGuesses);
@@ -543,6 +551,9 @@ export async function registerDetectiveRoutes(app: FastifyInstance): Promise<voi
         guessCooldownHours: group.guessCooldownHours,
         attemptsUsed,
         attemptsRemaining,
+        allGiftsReceived,
+        giftsReceivedCount,
+        giftsTotalCount,
         canGuessNow: guessWindow.canGuessNow,
         guessLockReason: guessWindow.guessLockReason,
         nextGuessAt: guessWindow.nextGuessAt,
@@ -567,7 +578,6 @@ export async function registerDetectiveRoutes(app: FastifyInstance): Promise<voi
           revealedSantaVibe: vibeCompleted ? incomingSantaAnswers : null,
           matchCount: vibeCompleted ? (receivedAssignment?.vibeProfile?.matchCount ?? null) : null,
         },
-        santaChatQuota,
         suspectMarks: suspectMarks.map((m) => ({
           suspectMemberId: m.suspectMemberId,
           status: m.status as 'NEUTRAL' | 'SUSPECT' | 'RULED_OUT',
@@ -815,7 +825,7 @@ export async function registerDetectiveRoutes(app: FastifyInstance): Promise<voi
         // Serialize concurrent guess attempts for this member to prevent race-condition brute-force
         await tx.$executeRaw`SELECT id FROM "GroupMember" WHERE id = ${myMember.id} FOR UPDATE`;
 
-        const [receivedAssignment, existingGuesses] = await Promise.all([
+        const [receivedAssignment, existingGuesses, groupAssignments] = await Promise.all([
           tx.assignment.findUnique({
             where: { receiverMemberId: myMember.id },
             include: {
@@ -830,10 +840,24 @@ export async function registerDetectiveRoutes(app: FastifyInstance): Promise<voi
             where: { groupId, guesserMemberId: myMember.id },
             orderBy: { createdAt: 'asc' },
           }),
+          tx.assignment.findMany({
+            where: { groupId },
+            select: { giftReceived: true },
+          }),
         ]);
 
         if (!receivedAssignment) {
           throw new AppError(400, 'NOT_DRAWN', 'Assignment not found');
+        }
+
+        const allGiftsReceived =
+          groupAssignments.length > 0 && groupAssignments.every((a) => a.giftReceived);
+        if (!allGiftsReceived) {
+          throw new AppError(
+            400,
+            'GIFTS_NOT_ALL_RECEIVED',
+            'Точно проверить своего Тайного Санту можно только после того, как все участники получат подарки',
+          );
         }
 
         if (existingGuesses.some((g) => g.isCorrect)) {
@@ -854,6 +878,7 @@ export async function registerDetectiveRoutes(app: FastifyInstance): Promise<voi
           status: myMember.group.status,
           hasSolved: false,
           attemptsRemaining: myMember.group.guessAttemptsLimit - existingGuesses.length,
+          allGiftsReceived,
           drawCreatedAt: receivedAssignment.createdAt,
           lastGuessAt,
           unlockDelayHours: myMember.group.guessUnlockDelayHours,

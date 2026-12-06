@@ -179,6 +179,8 @@ export function GroupPage() {
   const { id } = useParams<{ id: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
   const rawTabParam = searchParams.get('tab');
+  const initialChannelParam: 'recipient' | 'santa' =
+    searchParams.get('channel') === 'santa' ? 'santa' : 'recipient';
 
   const [group, setGroup] = useState<GroupDetailDto | null>(null);
   const [exclusions, setExclusions] = useState<ExclusionDto[]>([]);
@@ -205,6 +207,9 @@ export function GroupPage() {
 
   // Anonymous Chat Drawer (available post-draw)
   const [chatDrawerOpen, setChatDrawerOpen] = useState(rawTabParam === 'chat');
+  const [chatInitialChannel, setChatInitialChannel] = useState<'recipient' | 'santa'>(
+    initialChannelParam,
+  );
 
   // Toast / Copy feedback
   const [copiedCode, setCopiedCode] = useState(false);
@@ -303,9 +308,10 @@ export function GroupPage() {
       setMainTab('members');
       setWishlistSubTab('mine');
     } else if (rawTabParam === 'chat' && group && group.status !== 'OPEN') {
+      setChatInitialChannel(initialChannelParam);
       setChatDrawerOpen(true);
     }
-  }, [rawTabParam, group]);
+  }, [rawTabParam, initialChannelParam, group]);
 
   const loadChatUnread = useCallback(async (groupId: string) => {
     try {
@@ -377,6 +383,14 @@ export function GroupPage() {
   useEffect(() => {
     void loadGroup();
   }, [loadGroup]);
+
+  // Refresh unread chat counts cleanly when chat drawer closes
+  const closeChatDrawer = useCallback(() => {
+    setChatDrawerOpen(false);
+    if (id && group && group.status !== 'OPEN') {
+      void loadChatUnread(id);
+    }
+  }, [id, group, loadChatUnread]);
 
   // Live Socket.IO unread chat badge listener
   useEffect(() => {
@@ -738,7 +752,7 @@ export function GroupPage() {
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5">
-          {group.status === 'OPEN' && (
+          {group.status === 'OPEN' ? (
             <button
               type="button"
               onClick={() => openTelegramLink(telegramShareUrl)}
@@ -746,6 +760,28 @@ export function GroupPage() {
               className="flex h-9 w-9 items-center justify-center rounded-full border border-sky-400/35 bg-sky-500/15 text-sky-300 transition hover:bg-sky-500/25"
             >
               <Send className="h-4 w-4" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('selection');
+                setChatInitialChannel(
+                  chatUnread.santa > 0 && chatUnread.recipient === 0
+                    ? 'santa'
+                    : initialChannelParam,
+                );
+                setChatDrawerOpen(true);
+              }}
+              aria-label={t('group.tabs.chat')}
+              className="relative flex h-9 w-9 items-center justify-center rounded-full border border-festive-gold/35 bg-festive-gold/15 text-festive-gold transition hover:bg-festive-gold/25"
+            >
+              <MessageCircle className="h-4 w-4" />
+              {chatUnread.total > 0 && (
+                <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-festive-red px-1 text-[9px] font-bold text-white">
+                  {chatUnread.total > 9 ? '9+' : chatUnread.total}
+                </span>
+              )}
             </button>
           )}
 
@@ -1052,6 +1088,7 @@ export function GroupPage() {
                       type="button"
                       onClick={() => {
                         triggerHaptic('selection');
+                        setChatInitialChannel('recipient');
                         setChatDrawerOpen(true);
                       }}
                       className="relative inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-white/15 bg-winter-950/70 px-3 py-2 text-[11px] font-bold text-white hover:border-festive-gold/40"
@@ -1424,6 +1461,7 @@ export function GroupPage() {
               groupId={group.id}
               status={group.status}
               isOrganizer={group.isOrganizer}
+              progress={group.progress}
               onRevealed={loadGroup}
             />
           </motion.div>
@@ -1760,7 +1798,7 @@ export function GroupPage() {
         {chatDrawerOpen && group.status !== 'OPEN' && (
           <div
             className="fixed inset-0 z-50 flex items-end justify-center bg-black/75 p-2 backdrop-blur-sm sm:items-center"
-            onClick={() => setChatDrawerOpen(false)}
+            onClick={closeChatDrawer}
           >
             <motion.div
               initial={{ opacity: 0, y: 40 }}
@@ -1773,7 +1811,7 @@ export function GroupPage() {
                 <h2 className="text-sm font-extrabold text-white">{t('group.tabs.chat')}</h2>
                 <button
                   type="button"
-                  onClick={() => setChatDrawerOpen(false)}
+                  onClick={closeChatDrawer}
                   className="rounded-lg p-1 text-slate-400 hover:bg-white/10 hover:text-white"
                 >
                   <X className="h-5 w-5" />
@@ -1781,8 +1819,7 @@ export function GroupPage() {
               </div>
               <AnonymousChatTab
                 groupId={group.id}
-                initialChannel="recipient"
-                singleChannel="recipient"
+                initialChannel={chatInitialChannel}
                 recipientName={assignment?.receiver.displayName}
                 onUnreadChange={setChatUnread}
               />

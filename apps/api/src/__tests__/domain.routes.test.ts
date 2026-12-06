@@ -806,7 +806,24 @@ describe('Backend domain route invariants & scheduler', () => {
           {
             id: 'grp_reveal_due',
             title: 'Reveal Party',
+            eventDate: new Date(Date.now() - 60_000),
             members: [{ userId: 'u_rev_1' }, { userId: 'u_rev_2' }],
+            assignments: [
+              {
+                id: 'asg_rev_1',
+                giftReceived: true,
+                giftBought: true,
+                giverMember: { userId: 'u_rev_1' },
+                receiverMember: { userId: 'u_rev_2' },
+              },
+              {
+                id: 'asg_rev_2',
+                giftReceived: true,
+                giftBought: true,
+                giverMember: { userId: 'u_rev_2' },
+                receiverMember: { userId: 'u_rev_1' },
+              },
+            ],
           },
         ])
         .mockResolvedValueOnce([

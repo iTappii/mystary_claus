@@ -130,6 +130,18 @@ export async function registerRevealRoutes(app: FastifyInstance): Promise<void> 
       }
 
       if (group.status === 'DRAWN') {
+        const assignments = await prisma.assignment.findMany({
+          where: { groupId },
+          select: { giftReceived: true },
+        });
+        if (assignments.length === 0 || assignments.some((a) => !a.giftReceived)) {
+          throw new AppError(
+            400,
+            'GIFTS_NOT_ALL_RECEIVED',
+            'Раскрытие откроется, когда все участники отметят получение подарков',
+          );
+        }
+
         const claimed = await prisma.group.updateMany({
           where: { id: groupId, status: 'DRAWN' },
           data: { status: 'REVEALED' },

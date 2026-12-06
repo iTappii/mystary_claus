@@ -62,11 +62,6 @@ export function AnonymousChatTab({
     recipientName ?? null,
   );
   const [messages, setMessages] = useState<ChatMessageDto[]>([]);
-  const [santaQuota, setSantaQuota] = useState<{
-    allowed: number;
-    used: number;
-    remaining: number;
-  } | null>(null);
   const [unread, setUnread] = useState<ChatUnreadCounts>({ recipient: 0, santa: 0, total: 0 });
   const [loading, setLoading] = useState(true);
   const [text, setText] = useState('');
@@ -130,10 +125,8 @@ export function AnonymousChatTab({
         const res = await apiRequest<{
           peer: ChatPeerDto;
           messages: ChatMessageDto[];
-          santaQuota?: { allowed: number; used: number; remaining: number };
         }>(`/api/groups/${groupId}/chat/${channel}`);
         setPeer(res.peer);
-        setSantaQuota(channel === 'santa' ? (res.santaQuota ?? null) : null);
         if (channel === 'recipient' && res.peer?.displayName) {
           setKnownRecipientName(res.peer.displayName);
         }
@@ -214,13 +207,6 @@ export function AnonymousChatTab({
       );
       setMessages((prev) => appendUniqueMessage(prev, res.message));
       setText('');
-      if (channel === 'santa') {
-        setSantaQuota((prev) =>
-          prev
-            ? { ...prev, used: prev.used + 1, remaining: Math.max(0, prev.remaining - 1) }
-            : prev,
-        );
-      }
       onMessageSent?.();
     } catch (err) {
       setError(getLocalizedErrorMessage(err, t, 'chat.sendError'));
@@ -383,50 +369,28 @@ export function AnonymousChatTab({
           <div ref={bottomRef} />
         </div>
 
-        {channel === 'santa' && santaQuota && (
-          <div className="flex items-center justify-between border-t border-white/10 bg-winter-950/70 px-3.5 py-1.5 text-[11px]">
-            <span className="text-slate-300">
-              {t('detective.santaQuotaLabel', {
-                remaining: santaQuota.remaining,
-                allowed: santaQuota.allowed,
-                defaultValue: `Осталось сообщений Санте: ${santaQuota.remaining} из ${santaQuota.allowed}`,
-              })}
-            </span>
-          </div>
-        )}
-
-        {channel === 'santa' && santaQuota && santaQuota.remaining <= 0 ? (
-          <div className="border-t border-white/10 bg-winter-900/90 px-4 py-3 text-center text-[11px] font-semibold text-amber-200/90">
-            🔒{' '}
-            {t('detective.santaQuotaExhausted', {
-              defaultValue:
-                'Лимит сообщений исчерпан — пройди следующую мини-игру, чтобы открыть ещё +2 сообщения!',
-            })}
-          </div>
-        ) : (
-          <form
-            onSubmit={handleSend}
-            className="flex items-end gap-2 border-t border-white/10 p-3 bg-winter-900/80"
+        <form
+          onSubmit={handleSend}
+          className="flex items-end gap-2 border-t border-white/10 p-3 bg-winter-900/80"
+        >
+          <textarea
+            rows={1}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={handleTextareaKeyDown}
+            placeholder={t('chat.inputPlaceholder')}
+            aria-label={t('chat.inputPlaceholder')}
+            className="flex-1 resize-none rounded-xl border border-white/15 bg-winter-950/70 px-3.5 py-2.5 text-xs text-white placeholder:text-slate-500 focus:border-festive-gold focus:outline-none max-h-28"
+          />
+          <button
+            type="submit"
+            disabled={sending || !text.trim()}
+            aria-label={t('wishlist.send', { defaultValue: 'Отправить' })}
+            className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-festive-red px-4 text-xs font-bold text-white transition hover:brightness-110 disabled:opacity-50"
           >
-            <textarea
-              rows={1}
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-              onKeyDown={handleTextareaKeyDown}
-              placeholder={t('chat.inputPlaceholder')}
-              aria-label={t('chat.inputPlaceholder')}
-              className="flex-1 resize-none rounded-xl border border-white/15 bg-winter-950/70 px-3.5 py-2.5 text-xs text-white placeholder:text-slate-500 focus:border-festive-gold focus:outline-none max-h-28"
-            />
-            <button
-              type="submit"
-              disabled={sending || !text.trim()}
-              aria-label={t('wishlist.send', { defaultValue: 'Отправить' })}
-              className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-festive-red px-4 text-xs font-bold text-white transition hover:brightness-110 disabled:opacity-50"
-            >
-              {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
-            </button>
-          </form>
-        )}
+            {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+          </button>
+        </form>
       </div>
     </div>
   );

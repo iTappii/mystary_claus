@@ -1,27 +1,20 @@
-import { FormEvent, useState } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AnimatePresence, motion } from 'framer-motion';
 import {
   CheckCircle2,
   Coffee,
   Gamepad2,
-  Loader2,
   Lock,
-  MessageCircle,
   Play,
-  Send,
   Snowflake,
   Sparkles,
-  X,
 } from 'lucide-react';
 import type {
   DetectiveMiniGameType,
   VibeChoice,
   VibeQuestionKey,
 } from '@mystery-claus/shared/constants';
-import { apiRequest, getLocalizedErrorMessage } from '../../lib/api';
 import { triggerHaptic } from '../../lib/telegram';
-import { AnonymousChatTab } from '../AnonymousChatTab';
 import { MemoryMiniGameModal } from './MemoryMiniGameModal';
 import { SafeLockMiniGameModal } from './SafeLockMiniGameModal';
 import { ScratchFrostCard } from './ScratchFrostCard';
@@ -30,15 +23,11 @@ import {
   VIBE_QUESTIONS,
   type DetectiveVibeStateDto,
   type MiniGameProgressDto,
-  type SantaChatQuotaDto,
 } from './types';
 
 interface DetectiveMiniGamesSectionProps {
-  groupId: string;
   miniGames: MiniGameProgressDto[];
   vibe: DetectiveVibeStateDto;
-  santaChatQuota: SantaChatQuotaDto;
-  onSantaMessageSent: () => Promise<void> | void;
   onCompleteSoloGame: (gameType: 'MEMORY' | 'SAFE_LOCK') => Promise<void>;
   onScratchReward: (gameType: DetectiveMiniGameType) => Promise<void>;
   onSubmitSantaVibe: (answers: Record<VibeQuestionKey, VibeChoice>) => Promise<void>;
@@ -46,11 +35,8 @@ interface DetectiveMiniGamesSectionProps {
 }
 
 export function DetectiveMiniGamesSection({
-  groupId,
   miniGames,
   vibe,
-  santaChatQuota,
-  onSantaMessageSent,
   onCompleteSoloGame,
   onScratchReward,
   onSubmitSantaVibe,
@@ -61,13 +47,6 @@ export function DetectiveMiniGamesSection({
   const [memoryOpen, setMemoryOpen] = useState(false);
   const [safeOpen, setSafeOpen] = useState(false);
   const [vibeModalMode, setVibeModalMode] = useState<'santa' | 'guess' | null>(null);
-
-  // Anonymous message & full chat with Secret Santa (unlocked once user wins any mini-game!)
-  const [santaMsg, setSantaMsg] = useState('');
-  const [sendingMsg, setSendingMsg] = useState(false);
-  const [msgSent, setMsgSent] = useState(false);
-  const [msgError, setMsgError] = useState<string | null>(null);
-  const [santaChatOpen, setSantaChatOpen] = useState(false);
 
   const memoryProgress = miniGames.find((g) => g.gameType === 'MEMORY');
   const safeProgress = miniGames.find((g) => g.gameType === 'SAFE_LOCK');
@@ -91,31 +70,6 @@ export function DetectiveMiniGamesSection({
   const vibeCountdown = formatUnlockCountdown(vibeProgress?.unlockAt);
 
   const completedCount = miniGames.filter((g) => g.completed).length;
-  const canWriteToSanta = completedCount > 0;
-
-  const handleSendToSanta = async (e: FormEvent) => {
-    e.preventDefault();
-    const trimmed = santaMsg.trim();
-    if (!trimmed || sendingMsg) return;
-    setSendingMsg(true);
-    setMsgError(null);
-    setMsgSent(false);
-    try {
-      await apiRequest(`/api/groups/${groupId}/chat/santa`, {
-        method: 'POST',
-        body: JSON.stringify({ text: trimmed }),
-      });
-      triggerHaptic('success');
-      setSantaMsg('');
-      setMsgSent(true);
-      await onSantaMessageSent();
-      window.setTimeout(() => setMsgSent(false), 3000);
-    } catch (err) {
-      setMsgError(getLocalizedErrorMessage(err, t, 'chat.sendError'));
-    } finally {
-      setSendingMsg(false);
-    }
-  };
 
   return (
     <div className="space-y-3.5">
@@ -129,9 +83,9 @@ export function DetectiveMiniGamesSection({
                 {t('detective.miniGamesTitle', { defaultValue: 'Детективные мини-игры' })}
               </h3>
               <p className="text-[11px] text-slate-400">
-                {t('detective.miniGamesUnlockChatDesc', {
+                {t('detective.miniGamesDesc', {
                   defaultValue:
-                    'Выиграй игру, чтобы открыть мягкую зацепку и получить право написать своему Тайному Санте!',
+                    'Проходи мини-игры и открывай мягкие зацепки — они сужают круг подозреваемых, но сохраняют интригу!',
                 })}
               </p>
             </div>
@@ -390,126 +344,6 @@ export function DetectiveMiniGamesSection({
           </button>
         </div>
 
-        {/* Reward: Limited messages to your Secret Santa (+2 per won mini-game!) */}
-        <div
-          className={`rounded-2xl border p-3.5 space-y-2.5 ${
-            canWriteToSanta
-              ? santaChatQuota.remaining > 0
-                ? 'border-emerald-400/35 bg-emerald-500/10'
-                : 'border-amber-400/30 bg-amber-500/10'
-              : 'border-white/10 bg-winter-950/50'
-          }`}
-        >
-          <div className="flex items-start justify-between gap-2">
-            <div className="flex items-center gap-2 min-w-0">
-              <MessageCircle
-                className={`h-4 w-4 shrink-0 ${
-                  canWriteToSanta
-                    ? santaChatQuota.remaining > 0
-                      ? 'text-emerald-300'
-                      : 'text-amber-300'
-                    : 'text-slate-500'
-                }`}
-              />
-              <div className="min-w-0 flex-1">
-                <p className="text-xs font-extrabold text-white">
-                  {canWriteToSanta
-                    ? t('detective.writeSantaUnlockedTitle', {
-                        defaultValue: 'Напиши своему Тайному Санте!',
-                      })
-                    : t('detective.writeSantaLockedTitle', {
-                        defaultValue: '🔒 Написать своему Тайному Санте',
-                      })}
-                </p>
-                <p className="text-[10px] text-slate-400">
-                  {canWriteToSanta
-                    ? santaChatQuota.remaining > 0
-                      ? t('detective.writeSantaQuotaDesc', {
-                          remaining: santaChatQuota.remaining,
-                          allowed: santaChatQuota.allowed,
-                          defaultValue: `За каждую пройденную игру даётся +2 сообщения Санте. Осталось: ${santaChatQuota.remaining} из ${santaChatQuota.allowed}.`,
-                        })
-                      : t('detective.santaQuotaExhausted', {
-                          defaultValue:
-                            'Лимит сообщений исчерпан — пройди следующую мини-игру, чтобы открыть ещё +2 сообщения!',
-                        })
-                    : t('detective.writeSantaLockedDesc', {
-                        defaultValue:
-                          'Выиграй мини-игру выше, чтобы открыть 2 сообщения своему Тайному Санте.',
-                      })}
-                </p>
-              </div>
-            </div>
-
-            {canWriteToSanta && (
-              <span
-                className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-extrabold ${
-                  santaChatQuota.remaining > 0
-                    ? 'border-emerald-400/40 bg-emerald-500/20 text-emerald-200'
-                    : 'border-amber-400/40 bg-amber-500/20 text-amber-200'
-                }`}
-              >
-                {santaChatQuota.remaining}/{santaChatQuota.allowed}
-              </span>
-            )}
-          </div>
-
-          {canWriteToSanta && (
-            <div className="space-y-2">
-              {santaChatQuota.remaining > 0 && (
-                <form onSubmit={handleSendToSanta} className="space-y-1.5">
-                  <div className="flex gap-1.5">
-                    <input
-                      type="text"
-                      maxLength={500}
-                      value={santaMsg}
-                      onChange={(e) => setSantaMsg(e.target.value)}
-                      placeholder={t('detective.writeSantaPlaceholder', {
-                        defaultValue: 'Например: мы часто видимся на неделе?',
-                      })}
-                      className="flex-1 rounded-xl border border-white/15 bg-winter-950/80 px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:border-emerald-400 focus:outline-none"
-                    />
-                    <button
-                      type="submit"
-                      disabled={sendingMsg || !santaMsg.trim()}
-                      className="inline-flex items-center justify-center gap-1 rounded-xl bg-emerald-400 px-3.5 py-2 text-xs font-extrabold text-winter-950 transition hover:brightness-105 disabled:opacity-45"
-                    >
-                      {sendingMsg ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      ) : (
-                        <Send className="h-3.5 w-3.5" />
-                      )}
-                    </button>
-                  </div>
-                  {msgSent && (
-                    <p className="text-[11px] font-semibold text-emerald-300">
-                      ✓{' '}
-                      {t('detective.writeSantaSent', {
-                        defaultValue: 'Отправлено твоему Тайному Санте в чат!',
-                      })}
-                    </p>
-                  )}
-                  {msgError && <p className="text-[11px] text-rose-300">{msgError}</p>}
-                </form>
-              )}
-
-              <button
-                type="button"
-                onClick={() => {
-                  triggerHaptic('selection');
-                  setSantaChatOpen(true);
-                }}
-                className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-emerald-400/35 bg-emerald-500/15 py-2 text-[11px] font-bold text-emerald-200 transition hover:bg-emerald-500/25"
-              >
-                <MessageCircle className="h-3.5 w-3.5" />
-                <span>
-                  {t('detective.openSantaChatBtn', { defaultValue: 'Открыть чат с Тайным Сантой' })}
-                </span>
-              </button>
-            </div>
-          )}
-        </div>
-
         {/* Won Soft Clues with Interactive Scratch-off Frost! */}
         {(memoryProgress?.completed && memoryProgress.rewardText) ||
         (safeProgress?.completed && safeProgress.rewardText) ? (
@@ -652,43 +486,6 @@ export function DetectiveMiniGamesSection({
           }
         }}
       />
-
-      {/* Full Live Anonymous Chat with Secret Santa (unlocked after winning a mini-game) */}
-      <AnimatePresence>
-        {santaChatOpen && canWriteToSanta && (
-          <div
-            className="fixed inset-0 z-50 flex items-end justify-center bg-black/75 p-3 backdrop-blur-sm sm:items-center"
-            onClick={() => setSantaChatOpen(false)}
-          >
-            <motion.div
-              initial={{ opacity: 0, y: 36 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: 36 }}
-              onClick={(e) => e.stopPropagation()}
-              className="glass-card w-full max-w-md rounded-3xl p-4 max-h-[88dvh] overflow-y-auto"
-            >
-              <div className="mb-3 flex items-center justify-between">
-                <h2 className="text-sm font-extrabold text-white">
-                  🎅 {t('chat.channelSanta', { defaultValue: 'Мой Тайный Санта' })}
-                </h2>
-                <button
-                  type="button"
-                  onClick={() => setSantaChatOpen(false)}
-                  className="rounded-lg p-1 text-slate-400 hover:bg-white/10 hover:text-white"
-                >
-                  <X className="h-5 w-5" />
-                </button>
-              </div>
-              <AnonymousChatTab
-                groupId={groupId}
-                initialChannel="santa"
-                singleChannel="santa"
-                onMessageSent={() => void onSantaMessageSent()}
-              />
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
     </div>
   );
 }

@@ -75,9 +75,9 @@ function getGlobeBounds(width: number, height: number) {
   const cx = width / 2;
   const cy = height / 2;
   const radius = Math.min(width, height) / 2;
-  const maxRadius = Math.max(24, radius - NODE_RADIUS - 14);
-  // Keep avatars gently above the snowy bottom drift
-  const snowFloorY = Math.min(cy + maxRadius * 0.72, height * 0.75);
+  const maxRadius = Math.max(24, radius - NODE_RADIUS - 16);
+  // Keep avatars & their name pills gently above the snowy bottom drift
+  const snowFloorY = Math.min(cy + maxRadius * 0.68, height * 0.72);
   return { cx, cy, maxRadius, snowFloorY };
 }
 
@@ -415,7 +415,7 @@ export function ParticipantsGraph({
           <svg
             aria-hidden="true"
             viewBox="0 0 100 100"
-            className="pointer-events-none absolute inset-0 z-0 h-full w-full"
+            className="pointer-events-none select-none absolute inset-0 z-0 h-full w-full"
           >
             {SNOW_SPECKS.map((s, idx) => (
               <circle
@@ -429,30 +429,259 @@ export function ParticipantsGraph({
             ))}
           </svg>
 
-          {/* Soft Snowy Drift / Snowbank Mound at Bottom Inside Curve */}
+          {/* Cozy Festive New Year Winter Village Backdrop & Snowbank Drift */}
           <svg
             aria-hidden="true"
-            viewBox="0 0 300 96"
-            preserveAspectRatio="none"
-            className="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-[28%] w-full"
+            viewBox="0 0 300 300"
+            preserveAspectRatio="xMidYMid slice"
+            className="pointer-events-none select-none absolute inset-0 z-10 h-full w-full opacity-85"
           >
             <defs>
+              {/* Soft moonlight halo */}
+              <radialGradient id="globe-moon-glow" cx="50%" cy="50%" r="50%">
+                <stop offset="0%" stopColor="#fef3c7" stopOpacity="0.45" />
+                <stop offset="55%" stopColor="#fde68a" stopOpacity="0.14" />
+                <stop offset="100%" stopColor="#fde68a" stopOpacity="0" />
+              </radialGradient>
+
+              {/* Warm cottage window glow on snow */}
+              <radialGradient id="cabin-window-spill" cx="50%" cy="50%" r="50%">
+                <stop offset="0%" stopColor="#fcd34d" stopOpacity="0.48" />
+                <stop offset="55%" stopColor="#f59e0b" stopOpacity="0.16" />
+                <stop offset="100%" stopColor="#f59e0b" stopOpacity="0" />
+              </radialGradient>
+
+              {/* Golden window glass */}
+              <linearGradient id="cabin-window-gold" x1="0%" y1="0%" x2="0%" y2="100%">
+                <stop offset="0%" stopColor="#fef9c3" />
+                <stop offset="55%" stopColor="#fde047" />
+                <stop offset="100%" stopColor="#f59e0b" />
+              </linearGradient>
+
+              {/* Cabin timber walls */}
+              <linearGradient id="cabin-wood-wall" x1="0%" y1="0%" x2="0%" y2="100%">
+                <stop offset="0%" stopColor="#8b4528" />
+                <stop offset="100%" stopColor="#5c2a17" />
+              </linearGradient>
+
+              {/* Christmas tree pine gradient */}
+              <linearGradient id="festive-pine-grad" x1="0%" y1="0%" x2="0%" y2="100%">
+                <stop offset="0%" stopColor="#1f6f54" />
+                <stop offset="55%" stopColor="#14503e" />
+                <stop offset="100%" stopColor="#0c3429" />
+              </linearGradient>
+
+              {/* Tree star glow */}
+              <radialGradient id="tree-star-glow" cx="50%" cy="50%" r="50%">
+                <stop offset="0%" stopColor="#fef08a" stopOpacity="0.85" />
+                <stop offset="50%" stopColor="#f5c451" stopOpacity="0.28" />
+                <stop offset="100%" stopColor="#f5c451" stopOpacity="0" />
+              </radialGradient>
+
+              {/* Snowbank gradients */}
               <linearGradient id="snow-mound-back" x1="0%" y1="0%" x2="0%" y2="100%">
-                <stop offset="0%" stopColor="#dbeafe" stopOpacity="0.88" />
-                <stop offset="100%" stopColor="#93c5fd" stopOpacity="0.95" />
+                <stop offset="0%" stopColor="#dbeafe" stopOpacity="0.82" />
+                <stop offset="100%" stopColor="#93c5fd" stopOpacity="0.92" />
               </linearGradient>
               <linearGradient id="snow-mound-front" x1="0%" y1="0%" x2="0%" y2="100%">
-                <stop offset="0%" stopColor="#ffffff" stopOpacity="0.98" />
-                <stop offset="65%" stopColor="#e0f2fe" stopOpacity="0.98" />
+                <stop offset="0%" stopColor="#ffffff" stopOpacity="0.96" />
+                <stop offset="65%" stopColor="#e0f2fe" stopOpacity="0.97" />
                 <stop offset="100%" stopColor="#bae6fd" stopOpacity="1" />
               </linearGradient>
             </defs>
+
+            {/* Upper Night Sky: Glowing Crescent Moon & Golden Twinkling Stars */}
+            <g>
+              <circle cx="218" cy="60" r="30" fill="url(#globe-moon-glow)" />
+              <path
+                d="M 222 46 A 14 14 0 1 0 232 69 A 11.5 11.5 0 1 1 222 46 Z"
+                fill="#fef3c7"
+                opacity="0.95"
+              />
+
+              {/* Golden 4-point twinkling stars */}
+              {[
+                { x: 78, y: 54, s: 4.2, o: 0.85 },
+                { x: 124, y: 38, s: 3.4, o: 0.75 },
+                { x: 168, y: 46, s: 4.6, o: 0.9 },
+                { x: 146, y: 74, s: 2.6, o: 0.65 },
+                { x: 196, y: 86, s: 3.0, o: 0.72 },
+                { x: 244, y: 94, s: 3.2, o: 0.7 },
+                { x: 58, y: 88, s: 2.8, o: 0.65 },
+              ].map((star, i) => (
+                <path
+                  key={i}
+                  d={`M ${star.x} ${star.y - star.s} Q ${star.x} ${star.y} ${star.x + star.s} ${star.y} Q ${star.x} ${star.y} ${star.x} ${star.y + star.s} Q ${star.x} ${star.y} ${star.x - star.s} ${star.y} Q ${star.x} ${star.y} ${star.x} ${star.y - star.s} Z`}
+                  fill="#fde68a"
+                  opacity={star.o}
+                />
+              ))}
+            </g>
+
+            {/* Back Snow Hill */}
             <path
-              d="M -10,56 Q 75,18 165,42 T 310,36 L 310,96 L -10,96 Z"
+              d="M -10,248 Q 75,212 162,232 T 310,224 L 310,300 L -10,300 Z"
               fill="url(#snow-mound-back)"
             />
+
+            {/* Distant Small Pine Silhouettes */}
+            <g opacity="0.68">
+              {/* Far-left small pine */}
+              <polygon points="56,196 42,226 70,226" fill="#0f3443" />
+              <polygon points="56,210 38,240 74,240" fill="#0d2b38" />
+              <path d="M 56,196 L 50,208 Q 56,211 62,208 Z" fill="#e0f2fe" opacity="0.7" />
+
+              {/* Mid-center distant pine */}
+              <polygon points="135,192 123,218 147,218" fill="#103947" />
+              <polygon points="135,204 120,232 150,232" fill="#0d2e3b" />
+              <path d="M 135,192 L 130,202 Q 135,205 140,202 Z" fill="#e0f2fe" opacity="0.65" />
+
+              {/* Far-right small pine beside cabin */}
+              <polygon points="242,198 229,224 255,224" fill="#0f3443" />
+              <polygon points="242,212 225,240 259,240" fill="#0c2935" />
+              <path d="M 242,198 L 236,209 Q 242,212 248,209 Z" fill="#e0f2fe" opacity="0.7" />
+            </g>
+
+            {/* Snow-Dusted Christmas Tree (Left Side) */}
+            <g>
+              {/* Tree trunk */}
+              <rect x="89" y="232" width="10" height="14" rx="2" fill="#4e2918" />
+
+              {/* Layered pine boughs */}
+              <polygon points="94,196 64,238 124,238" fill="url(#festive-pine-grad)" />
+              <polygon points="94,176 70,216 118,216" fill="url(#festive-pine-grad)" />
+              <polygon points="94,158 76,194 112,194" fill="url(#festive-pine-grad)" />
+
+              {/* Soft snow dusting along branch tips */}
+              <path
+                d="M 94,158 L 86,174 Q 90,177 94,174 Q 98,177 102,174 Z"
+                fill="#f0f9ff"
+                opacity="0.88"
+              />
+              <path
+                d="M 77,193 Q 85,197 94,193 Q 103,197 111,193 L 106,185 Q 99,189 94,186 Q 89,189 82,185 Z"
+                fill="#e0f2fe"
+                opacity="0.72"
+              />
+              <path
+                d="M 71,215 Q 82,220 94,215 Q 106,220 117,215 L 112,208 Q 103,212 94,209 Q 85,212 76,208 Z"
+                fill="#e0f2fe"
+                opacity="0.68"
+              />
+
+              {/* Subtle golden garland curve */}
+              <path
+                d="M 81,188 Q 94,196 106,186"
+                fill="none"
+                stroke="#fde68a"
+                strokeWidth="1.2"
+                strokeLinecap="round"
+                opacity="0.6"
+              />
+              <path
+                d="M 74,210 Q 94,221 113,209"
+                fill="none"
+                stroke="#fde68a"
+                strokeWidth="1.2"
+                strokeLinecap="round"
+                opacity="0.55"
+              />
+
+              {/* Tiny glowing festive ornament lights (red, gold, cyan) */}
+              {[
+                { cx: 88, cy: 181, color: '#fb7185' },
+                { cx: 100, cy: 185, color: '#fde047' },
+                { cx: 83, cy: 202, color: '#67e8f9' },
+                { cx: 95, cy: 206, color: '#fb7185' },
+                { cx: 106, cy: 201, color: '#fde047' },
+                { cx: 77, cy: 224, color: '#fde047' },
+                { cx: 89, cy: 228, color: '#67e8f9' },
+                { cx: 102, cy: 224, color: '#fb7185' },
+                { cx: 112, cy: 228, color: '#67e8f9' },
+              ].map((orb, idx) => (
+                <g key={idx}>
+                  <circle cx={orb.cx} cy={orb.cy} r="4.2" fill={orb.color} opacity="0.28" />
+                  <circle cx={orb.cx} cy={orb.cy} r="2" fill={orb.color} />
+                </g>
+              ))}
+
+              {/* Golden Star Topper */}
+              <circle cx="94" cy="153" r="12" fill="url(#tree-star-glow)" />
+              <polygon
+                points="94,146 96,151 101.5,151.5 97.2,155 98.5,160.2 94,157.3 89.5,160.2 90.8,155 86.5,151.5 92,151"
+                fill="#fde047"
+              />
+            </g>
+
+            {/* Cozy Wooden Winter Cabin / Santa's Cottage (Right-Center) */}
+            <g>
+              {/* Gentle curling chimney smoke wisps */}
+              <path
+                d="M 212,184 C 210,175 218,171 216,162 C 214,155 221,150 218,143"
+                fill="none"
+                stroke="#e0f2fe"
+                strokeWidth="3.2"
+                strokeLinecap="round"
+                opacity="0.28"
+              />
+              <circle cx="215" cy="171" r="4.2" fill="#e0f2fe" opacity="0.18" />
+              <circle cx="218" cy="157" r="5.2" fill="#e0f2fe" opacity="0.14" />
+              <circle cx="220" cy="144" r="6" fill="#e0f2fe" opacity="0.1" />
+
+              {/* Brick/Stone Chimney */}
+              <rect x="206" y="182" width="10" height="22" rx="1.5" fill="#7c3a2d" />
+              <rect x="204.5" y="180" width="13" height="4" rx="1.5" fill="#f0f9ff" />
+
+              {/* Warm golden light glow spilling onto snow */}
+              <ellipse cx="192" cy="236" rx="34" ry="13" fill="url(#cabin-window-spill)" />
+
+              {/* Cabin wooden walls */}
+              <rect x="163" y="205" width="58" height="37" rx="2" fill="url(#cabin-wood-wall)" />
+              {/* Subtle horizontal log lines */}
+              <line x1="163" y1="214" x2="221" y2="214" stroke="#451d10" strokeWidth="0.9" opacity="0.55" />
+              <line x1="163" y1="223" x2="221" y2="223" stroke="#451d10" strokeWidth="0.9" opacity="0.55" />
+              <line x1="163" y1="232" x2="221" y2="232" stroke="#451d10" strokeWidth="0.9" opacity="0.55" />
+
+              {/* Pitched wooden roof gable */}
+              <polygon points="156,208 192,179 228,208" fill="#5e2718" />
+
+              {/* Thick snowy roof blanket */}
+              <path
+                d="M 153,207 Q 172,188 192,176 Q 212,188 231,207 Q 225,213 218,207 Q 204,196 192,186 Q 180,196 166,207 Q 159,213 153,207 Z"
+                fill="#f8fafc"
+              />
+
+              {/* Warm glowing left & right mullioned windows */}
+              <g>
+                <rect x="169" y="214" width="13" height="13" rx="2" fill="url(#cabin-window-gold)" />
+                <line x1="175.5" y1="214" x2="175.5" y2="227" stroke="#78350f" strokeWidth="1.1" />
+                <line x1="169" y1="220.5" x2="182" y2="220.5" stroke="#78350f" strokeWidth="1.1" />
+                <rect x="168" y="226.5" width="15" height="2.4" rx="1" fill="#e0f2fe" />
+              </g>
+              <g>
+                <rect x="202" y="214" width="13" height="13" rx="2" fill="url(#cabin-window-gold)" />
+                <line x1="208.5" y1="214" x2="208.5" y2="227" stroke="#78350f" strokeWidth="1.1" />
+                <line x1="202" y1="220.5" x2="215" y2="220.5" stroke="#78350f" strokeWidth="1.1" />
+                <rect x="201" y="226.5" width="15" height="2.4" rx="1" fill="#e0f2fe" />
+              </g>
+
+              {/* Cozy arched wooden door with festive wreath */}
+              <path
+                d="M 186,242 L 186,222 A 6,6 0 0,1 198,222 L 198,242 Z"
+                fill="#4a1f12"
+                stroke="#9a5233"
+                strokeWidth="1"
+              />
+              <circle cx="192" cy="226" r="3" fill="none" stroke="#22c55e" strokeWidth="1.6" />
+              <circle cx="192" cy="223.3" r="1.1" fill="#ef4444" />
+
+              {/* Small warm attic gable window */}
+              <circle cx="192" cy="197" r="4" fill="url(#cabin-window-gold)" stroke="#5c2a17" strokeWidth="1" />
+            </g>
+
+            {/* Front Snowbank Drift (softly tucking tree & cabin into the snow) */}
             <path
-              d="M -10,48 Q 85,22 155,46 T 310,44 L 310,96 L -10,96 Z"
+              d="M -10,244 Q 82,226 156,244 T 310,240 L 310,300 L -10,300 Z"
               fill="url(#snow-mound-front)"
             />
           </svg>
@@ -476,15 +705,14 @@ export function ParticipantsGraph({
                 style={{
                   transform: `translate3d(${node.x - NODE_RADIUS}px, ${node.y - NODE_RADIUS}px, 0)`,
                   width: NODE_RADIUS * 2,
-                  height: NODE_RADIUS * 2,
                 }}
-                className={`absolute left-0 top-0 z-20 flex flex-col items-center justify-center rounded-full touch-none cursor-grab active:cursor-grabbing focus:outline-none ${
+                className={`absolute left-0 top-0 z-20 flex flex-col items-center overflow-visible touch-none cursor-grab active:cursor-grabbing focus:outline-none ${
                   isSelected ? 'z-30' : ''
                 }`}
                 aria-label={m.displayName}
               >
                 <div
-                  className={`relative rounded-full p-0.5 transition-shadow ${
+                  className={`relative shrink-0 rounded-full p-0.5 transition-shadow ${
                     isSelected
                       ? 'ring-2 ring-festive-gold shadow-[0_0_22px_rgba(245,196,81,0.75)]'
                       : isMe
@@ -522,8 +750,8 @@ export function ParticipantsGraph({
                   )}
                 </div>
 
-                {/* Subtle Compact Name Label under Bubble */}
-                <span className="mt-0.5 max-w-[66px] truncate rounded-full bg-winter-950/80 px-1.5 py-0.5 text-[9px] font-semibold leading-none text-slate-100 backdrop-blur-sm">
+                {/* Crisp Unclipped Name Pill under Avatar */}
+                <span className="mt-1 min-h-[16px] max-w-[84px] shrink-0 truncate whitespace-nowrap rounded-full border border-white/15 bg-winter-950/85 px-2 py-0.5 text-[10px] font-bold leading-tight text-white shadow-[0_2px_8px_rgba(0,0,0,0.55)] backdrop-blur-sm">
                   {m.displayName.split(' ')[0]}
                 </span>
               </button>

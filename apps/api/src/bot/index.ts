@@ -228,6 +228,42 @@ export async function startTelegramBot(): Promise<void> {
       return;
     }
 
+    if (payload && payload.startsWith('join_')) {
+      const inviteCode = payload.slice('join_'.length).trim().toUpperCase();
+      if (inviteCode) {
+        const existingUser = await prisma.user.findUnique({
+          where: { telegramId },
+          select: { locale: true, isDeleted: true },
+        });
+        const joinLocale =
+          existingUser && !existingUser.isDeleted ? normalizeLocale(existingUser.locale) : tgLocale;
+        const primaryAppUrl = resolvePrimaryMiniAppUrl();
+        const joinAppUrl = `${primaryAppUrl}/join/${encodeURIComponent(inviteCode)}`;
+        const keyboard = new InlineKeyboard();
+        const btnText =
+          joinLocale === 'en'
+            ? '🎁 Open & Join Group'
+            : joinLocale === 'kk'
+              ? '🎁 Ашып, топқа қосылу'
+              : '🎁 Открыть и вступить в группу';
+        if (joinAppUrl.startsWith('https://')) {
+          keyboard.webApp(btnText, joinAppUrl);
+        } else {
+          keyboard.url(btnText, joinAppUrl);
+        }
+
+        const messageText =
+          joinLocale === 'en'
+            ? `🎄 You were invited to a Secret Santa group (code: ${inviteCode})!\n\nTap the button below to join right inside Telegram:`
+            : joinLocale === 'kk'
+              ? `🎄 Сізді Құпия Санта тобына шақырды (код: ${inviteCode})!\n\nТопқа кіру үшін төмендегі батырманы басыңыз:`
+              : `🎄 Вас пригласили в группу Тайного Санты (код: ${inviteCode})!\n\nНажмите кнопку ниже, чтобы вступить прямо в Telegram:`;
+
+        await ctx.reply(messageText, { reply_markup: keyboard });
+        return;
+      }
+    }
+
     const existingUser = await prisma.user.findUnique({
       where: { telegramId },
       select: { locale: true, isDeleted: true },

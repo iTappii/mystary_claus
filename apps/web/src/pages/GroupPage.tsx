@@ -44,7 +44,7 @@ import {
   getLocalizedErrorMessage,
   isSafeHttpUrl,
 } from '../lib/api';
-import { openExternalLink, openTelegramLink, triggerHaptic } from '../lib/telegram';
+import { isTelegramWebApp, openExternalLink, openTelegramLink, triggerHaptic } from '../lib/telegram';
 import { useAuth } from '../context/AuthContext';
 import { useNotifications } from '../context/NotificationContext';
 import { Avatar } from '../components/Avatar';
@@ -436,7 +436,13 @@ export function GroupPage() {
 
   const handleCopyInviteLink = async () => {
     if (!group) return;
-    const url = `${window.location.origin}/join/${group.inviteCode}`;
+    const botUsername = (import.meta.env.VITE_TELEGRAM_BOT_USERNAME || 'MysteryClausBot').replace(
+      /^@/,
+      '',
+    );
+    const url = isTelegramWebApp()
+      ? `https://t.me/${botUsername}?start=join_${encodeURIComponent(group.inviteCode)}`
+      : `${window.location.origin}/join/${group.inviteCode}`;
     const copied = await copyToClipboard(url);
     if (copied) {
       triggerHaptic('success');
@@ -685,9 +691,15 @@ export function GroupPage() {
     );
   }
 
-  const inviteUrl = `${window.location.origin}/join/${group.inviteCode}`;
+  const botUsername = (import.meta.env.VITE_TELEGRAM_BOT_USERNAME || 'MysteryClausBot').replace(
+    /^@/,
+    '',
+  );
+  const telegramInviteUrl = `https://t.me/${botUsername}?start=join_${encodeURIComponent(
+    group.inviteCode,
+  )}`;
   const telegramShareUrl = `https://t.me/share/url?url=${encodeURIComponent(
-    inviteUrl,
+    telegramInviteUrl,
   )}&text=${encodeURIComponent(
     t('group.shareTelegramText', { title: group.title, code: group.inviteCode }),
   )}`;

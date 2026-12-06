@@ -110,7 +110,11 @@ export async function notifyUser(
     createdAt: notification.createdAt.toISOString(),
   });
 
-  const primaryAppUrl = env.APP_PUBLIC_URL.split(',')[0].trim().replace(/\/$/, '');
+  const renderExternalUrl = process.env.RENDER_EXTERNAL_URL?.trim().replace(/\/+$/, '');
+  const primaryAppUrl =
+    renderExternalUrl && renderExternalUrl.startsWith('https://')
+      ? renderExternalUrl
+      : env.APP_PUBLIC_URL.split(',')[0].trim().replace(/\/$/, '');
   const fullUrl = payload.linkUrl ? `${primaryAppUrl}${payload.linkUrl}` : primaryAppUrl;
 
   // 2) Telegram Bot Push (preferred channel)

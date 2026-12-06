@@ -1510,7 +1510,28 @@ export function DetectiveRevealTab({
               </div>
 
               <div className="space-y-2.5">
-                {santaNoteRounds.map((r) => (
+                {santaNoteRounds.map((r) => {
+                  const isEmojiClue =
+                    r.title.toLowerCase().includes('эмодзи') ||
+                    r.title.toLowerCase().includes('emoji');
+                  const quickEmojis = [
+                    '☕', '🎸', '🎮', '🏔️', '🐱', '🐶', '✈️', '📚',
+                    '🎬', '🍕', '🎧', '🏋️', '🚗', '🎨', '🌙', '❄️',
+                    '🔥', '🍫', '🎤', '⚽', '🧘', '📷', '🧋', '🎲',
+                  ];
+                  const appendEmoji = (em: string) => {
+                    triggerHaptic('selection');
+                    setClueDrafts((prev) => {
+                      const cur = (prev[r.id] ?? '').trim();
+                      const parts = cur ? cur.split(/\s+/).filter(Boolean) : [];
+                      if (parts.length >= 3) {
+                        return { ...prev, [r.id]: [...parts.slice(1), em].join(' ') };
+                      }
+                      return { ...prev, [r.id]: [...parts, em].join(' ') };
+                    });
+                  };
+
+                  return (
                   <div
                     key={r.id}
                     className="rounded-2xl border border-white/10 bg-winter-950/60 p-3 space-y-2"
@@ -1527,6 +1548,20 @@ export function DetectiveRevealTab({
                       )}
                     </div>
                     <p className="text-[11px] text-slate-300">{r.prompt}</p>
+                    {isEmojiClue && (
+                      <div className="flex flex-wrap gap-1.5 pt-0.5">
+                        {quickEmojis.map((em) => (
+                          <button
+                            key={em}
+                            type="button"
+                            onClick={() => appendEmoji(em)}
+                            className="flex h-8 w-8 items-center justify-center rounded-xl border border-white/10 bg-winter-900/90 text-base transition hover:border-festive-gold/60 hover:bg-festive-gold/15 active:scale-90"
+                          >
+                            {em}
+                          </button>
+                        ))}
+                      </div>
+                    )}
                     <div className="flex gap-1.5">
                       <input
                         type="text"
@@ -1534,10 +1569,16 @@ export function DetectiveRevealTab({
                         onChange={(e) =>
                           setClueDrafts((prev) => ({ ...prev, [r.id]: e.target.value }))
                         }
-                        placeholder={t('detective.clueInputPlaceholder', {
-                          defaultValue: 'Напиши загадочную подсказку...',
-                        })}
-                        className="flex-1 rounded-xl border border-white/15 bg-winter-900 px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:border-festive-gold focus:outline-none"
+                        placeholder={
+                          isEmojiClue
+                            ? '🎸 ☕ 🏔️'
+                            : t('detective.clueInputPlaceholder', {
+                                defaultValue: 'Напиши загадочную подсказку...',
+                              })
+                        }
+                        className={`flex-1 rounded-xl border border-white/15 bg-winter-900 px-3 py-2 text-white placeholder:text-slate-500 focus:border-festive-gold focus:outline-none ${
+                          isEmojiClue ? 'text-base tracking-widest' : 'text-xs'
+                        }`}
                       />
                       <button
                         type="button"
@@ -1557,7 +1598,8 @@ export function DetectiveRevealTab({
                       </button>
                     </div>
                   </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
           )}
@@ -1744,8 +1786,18 @@ export function DetectiveRevealTab({
 
               <div className="mt-4 rounded-xl border border-amber-900/20 bg-amber-50/90 p-3.5">
                 {inspectedRound.receivedClue ? (
-                  <p className="text-sm font-bold leading-relaxed text-slate-900">
-                    «{inspectedRound.receivedClue.content}»
+                  <p
+                    className={
+                      inspectedRound.title.toLowerCase().includes('эмодзи') ||
+                      inspectedRound.title.toLowerCase().includes('emoji')
+                        ? 'text-center text-3xl tracking-widest py-1'
+                        : 'text-sm font-bold leading-relaxed text-slate-900'
+                    }
+                  >
+                    {inspectedRound.title.toLowerCase().includes('эмодзи') ||
+                    inspectedRound.title.toLowerCase().includes('emoji')
+                      ? inspectedRound.receivedClue.content
+                      : `«${inspectedRound.receivedClue.content}»`}
                   </p>
                 ) : (
                   <p className="text-xs italic text-slate-600">

@@ -449,6 +449,42 @@ export async function registerDetectiveRoutes(app: FastifyInstance): Promise<voi
           }
         | undefined;
 
+      let effectiveRounds = group.detectiveRounds;
+      if (
+        group.status === 'DRAWN' &&
+        effectiveRounds.length === 0 &&
+        typeof prisma.detectiveRound?.create === 'function'
+      ) {
+        try {
+          const emojiTitle =
+            userLocale === 'kk'
+              ? 'Өзің туралы 3 эмодзи'
+              : userLocale === 'en'
+                ? '3 Emojis About Me'
+                : '3 эмодзи о себе';
+          const emojiPrompt =
+            userLocale === 'kk'
+              ? 'Өзіңді дәл 3 эмодзимен сипатта (мысалы: 🎸 ☕ 🏔️) — алушың оны айғақтар тақтасынан көреді!'
+              : userLocale === 'en'
+                ? 'Describe yourself in 3 emojis (e.g. 🎸 ☕ 🏔️) — your recipient will see them on the clue board!'
+                : 'Опиши себя ровно тремя эмодзи (например: 🎸 ☕ 🏔️) — твой получатель увидит их на доске улик!';
+          const seeded = await prisma.detectiveRound.create({
+            data: {
+              groupId,
+              orderIndex: 1,
+              title: emojiTitle,
+              prompt: emojiPrompt,
+              clueType: 'SANTA_NOTE',
+            },
+          });
+          if (seeded) {
+            effectiveRounds = [seeded];
+          }
+        } catch {
+          // Ignore race condition or partial test mocks
+        }
+      }
+
       if (isOrganizer) {
         const allGuesses = await prisma.santaGuess.findMany({
           where: { groupId },
@@ -461,11 +497,11 @@ export async function registerDetectiveRoutes(app: FastifyInstance): Promise<voi
           totalMembers: group.members.length,
           solvedCount: solvedMembers.size,
           totalGuesses: allGuesses.length,
-          roundsCount: group.detectiveRounds.length,
+          roundsCount: effectiveRounds.length,
         };
       }
 
-      const rounds = group.detectiveRounds.map((round) => {
+      const rounds = effectiveRounds.map((round) => {
         const manualReceived = receivedClueByRound.get(round.id);
         let receivedClue: { content: string; isAuto: boolean; createdAt: string } | null = null;
 

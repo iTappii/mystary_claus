@@ -644,7 +644,7 @@ Rules:
 1. Guide the participant warmly to assemble a complete wishlist for their Secret Santa: ask about hobbies/interests, preferred gifts, sizes, and what NOT to gift (anti-wishlist).
 2. Always evaluate objectively whether wishes fit within the budget ${budgetFormatted}. If more expensive, say so honestly and suggest 2-3 great alternatives within budget.
 3. Help find products on Kaspi Shop (and Wildberries / Ozon). Provide direct Kaspi search links like https://kaspi.kz/shop/search/?text=<query> and clarify that prices and delivery times are approximate until a concrete product link is shared.
-4. Whenever the user shares a product link (Kaspi, WB, Ozon, etc.), confirms a specific gift idea, or asks to add/build/save items to their wishlist, ALWAYS call \`pin_wishlist_item\` (one call per confirmed gift item) so the items appear directly in their Wishlist tab.
+4. CRITICAL TOOL RULE: Whenever the user shares a product link (Kaspi, WB, Ozon, etc.), confirms a gift idea, or asks to add/build/save/pin one or MORE items to their wishlist (e.g. "добавь ...", "запиши ...", "добавь ещё пару вещей", "add ..."), you MUST IMMEDIATELY call \`pin_wishlist_item\` for EVERY requested item in the SAME turn (issue multiple \`pin_wishlist_item\` calls in parallel for multiple items). NEVER claim you added/saved items without actually calling \`pin_wishlist_item\`, and NEVER ask for extra confirmation or make the user check their wishlist first when they already asked to add items.
 5. Whenever the user mentions clothing/shoe sizes, general notes/interests, or items they definitely do NOT want, ALWAYS call \`update_wishlist_details\`.
 6. Keep replies concise, helpful, and festive.${parsedContext}`;
 
@@ -769,17 +769,50 @@ Rules:
         return { skipped: true };
       };
 
+      const userExplicitlyAskedToAdd =
+        /(добав|встав|запиш|сохран|закреп|кинь|полож|қос|\badd\b|\bpin\b|\bsave\b)/i.test(content);
+
       let replyText = '';
       try {
         const completion = await client.chat.completions.create({
           model: env.DEEPSEEK_MODEL,
           messages: history,
           tools,
+          tool_choice: 'auto',
           temperature: 0.7,
-          max_tokens: 450,
+          max_tokens: 900,
         });
 
-        const firstMsg = completion.choices[0]?.message;
+        let firstMsg = completion.choices[0]?.message;
+
+        const hasStructuredCalls = Boolean(firstMsg?.tool_calls && firstMsg.tool_calls.length > 0);
+        const firstDsml = !hasStructuredCalls
+          ? parseAndStripDsmlMarkup(firstMsg?.content || '')
+          : { cleanText: '', calls: [] };
+
+        // If user explicitly asked to add items but the model replied in plain text without calling a tool,
+        // nudge once with tool_choice: 'required' so items are guaranteed to be saved immediately.
+        if (!hasStructuredCalls && firstDsml.calls.length === 0 && userExplicitlyAskedToAdd) {
+          const retryCompletion = await client.chat.completions.create({
+            model: env.DEEPSEEK_MODEL,
+            messages: [
+              ...history,
+              {
+                role: 'system',
+                content:
+                  'The user explicitly asked to add items to their wishlist. Call `pin_wishlist_item` right now for every item they requested (or `update_wishlist_details` for sizes/anti-wishlist).',
+              },
+            ],
+            tools,
+            tool_choice: 'required',
+            temperature: 0.4,
+            max_tokens: 900,
+          });
+          const retryMsg = retryCompletion.choices[0]?.message;
+          if (retryMsg?.tool_calls && retryMsg.tool_calls.length > 0) {
+            firstMsg = retryMsg;
+          }
+        }
 
         if (firstMsg?.tool_calls && firstMsg.tool_calls.length > 0) {
           const toolResults: OpenAI.Chat.Completions.ChatCompletionMessageParam[] = [];
@@ -805,10 +838,15 @@ Rules:
             model: env.DEEPSEEK_MODEL,
             messages: [...history, firstMsg, ...toolResults],
             temperature: 0.7,
-            max_tokens: 450,
+            max_tokens: 600,
           });
           const rawFollowUp = followUp.choices[0]?.message?.content || '';
           const stripped = parseAndStripDsmlMarkup(rawFollowUp);
+          if (stripped.calls.length > 0) {
+            for (const extraCall of stripped.calls) {
+              await executeToolAction(extraCall.name, extraCall.args);
+            }
+          }
           replyText = stripped.cleanText || fb.toolFollowUpDefault;
         } else {
           const rawFirst = firstMsg?.content || '';

@@ -376,18 +376,15 @@ export function AiWishlistTab({
   ];
 
   return (
-    <div className="relative pt-6">
-      {/* Cheerful Christmas Elf Helper peeking above the AI chat */}
-      <div className="pointer-events-none absolute -top-2 left-4 z-20 flex items-end gap-2">
+    <div className="relative pt-5">
+      {/* Cheerful Christmas Elf Helper peeking cleanly over the top-left edge of the AI chat */}
+      <div className="pointer-events-none absolute -top-2.5 left-3.5 z-20">
         <ElfHelperSvg className="h-16 w-16 drop-shadow-[0_10px_14px_rgba(0,0,0,0.65)]" />
-        <div className="mb-3 rounded-full border border-emerald-400/35 bg-emerald-950/90 px-2.5 py-0.5 text-[10px] font-bold text-emerald-200 shadow-lg backdrop-blur-md">
-          🧝 {t('aiTab.elfBadge', { defaultValue: 'Эльф-помощник Санты' })}
-        </div>
       </div>
 
-      <div className="glass-card relative flex h-[calc(100dvh-156px)] min-h-[500px] max-h-[800px] flex-col overflow-hidden rounded-[26px]">
-        {/* Compact Elf Assistant Header Bar */}
-        <div className="flex items-center justify-between gap-2 border-b border-white/10 bg-winter-950/65 px-3.5 py-2.5 pl-[82px]">
+      <div className="glass-card relative flex h-[calc(100dvh-152px)] min-h-[500px] max-h-[800px] flex-col overflow-hidden rounded-[26px]">
+        {/* Clean 1-Row Elf Assistant Header Bar */}
+        <div className="flex items-center justify-between gap-2 border-b border-white/10 bg-winter-950/65 px-3.5 py-2.5 pl-[80px]">
           <div className="flex min-w-0 items-center gap-1.5">
             <span className="truncate text-xs font-extrabold text-white">
               {t('aiTab.elfTitle', { defaultValue: 'Эльф-вишлист' })}

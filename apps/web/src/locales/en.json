@@ -579,5 +579,12 @@
     "santaQuotaLabel": "Messages to Santa left: {{remaining}} of {{allowed}}",
     "santaQuotaExhausted": "Message limit reached — beat the next mini-game to unlock +2 more messages!",
     "writeSantaQuotaDesc": "Each won mini-game grants +2 messages to Santa. Remaining: {{remaining}} of {{allowed}}."
+  },
+  "drawCeremony": {
+    "title": "Draw Results",
+    "rustling": "🎅 Santa is pulling a name from the little sack...",
+    "pulling": "✨ Your recipient's scroll is unrolling...",
+    "openRecipientBtn": "Open recipient's wishlist",
+    "replayTitle": "Replay scroll animation"
   }
 }

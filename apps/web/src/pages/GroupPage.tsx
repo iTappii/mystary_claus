@@ -52,6 +52,7 @@ import { ParticipantsGraph } from '../components/ParticipantsGraph';
 import { MyWishlistPanel } from '../components/MyWishlistPanel';
 import { AiWishlistTab } from '../components/AiWishlistTab';
 import { DetectiveRevealTab } from '../components/DetectiveRevealTab';
+import { DrawCeremonyModal } from '../components/DrawCeremonyModal';
 import { AnonymousChatTab, type ChatUnreadCounts } from '../components/AnonymousChatTab';
 import { ConfirmModal } from '../components/ConfirmModal';
 import { GroupSkeleton } from '../components/Skeleton';
@@ -229,6 +230,7 @@ export function GroupPage() {
 
   // Draw state
   const [drawConfirmOpen, setDrawConfirmOpen] = useState(false);
+  const [drawCeremonyOpen, setDrawCeremonyOpen] = useState(false);
   const [drawing, setDrawing] = useState(false);
   const [drawError, setDrawError] = useState<string | null>(null);
   const [offerMutualPairsRetry, setOfferMutualPairsRetry] = useState(false);
@@ -383,6 +385,19 @@ export function GroupPage() {
   useEffect(() => {
     void loadGroup();
   }, [loadGroup]);
+
+  // Auto-play the first-person Santa Sack Draw Ceremony once for every participant after draw
+  useEffect(() => {
+    if (!group || group.status !== 'DRAWN' || !assignment) return;
+    const seenKey = `mc_draw_ceremony_seen_${group.id}`;
+    try {
+      if (window.localStorage.getItem(seenKey) === '1') return;
+      window.localStorage.setItem(seenKey, '1');
+    } catch {
+      // Ignore storage failures in private webviews
+    }
+    setDrawCeremonyOpen(true);
+  }, [group, assignment]);
 
   // Refresh unread chat counts cleanly when chat drawer closes
   const closeChatDrawer = useCallback(() => {
@@ -1084,23 +1099,38 @@ export function GroupPage() {
                       </div>
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() => {
-                        triggerHaptic('selection');
-                        setChatInitialChannel('recipient');
-                        setChatDrawerOpen(true);
-                      }}
-                      className="relative inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-white/15 bg-winter-950/70 px-3 py-2 text-[11px] font-bold text-white hover:border-festive-gold/40"
-                    >
-                      <MessageCircle className="h-3.5 w-3.5 text-festive-gold" />
-                      <span>{t('group.tabs.chat')}</span>
-                      {chatUnread.recipient > 0 && (
-                        <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-festive-red px-1 text-[9px] font-bold text-white">
-                          {chatUnread.recipient}
-                        </span>
-                      )}
-                    </button>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          triggerHaptic('selection');
+                          setDrawCeremonyOpen(true);
+                        }}
+                        title={t('drawCeremony.replayTitle', { defaultValue: 'Повторить анимацию свитка' })}
+                        aria-label={t('drawCeremony.replayTitle', { defaultValue: 'Повторить анимацию свитка' })}
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-festive-gold/30 bg-festive-gold/10 text-festive-gold transition hover:bg-festive-gold/20"
+                      >
+                        <Sparkles className="h-3.5 w-3.5" />
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          triggerHaptic('selection');
+                          setChatInitialChannel('recipient');
+                          setChatDrawerOpen(true);
+                        }}
+                        className="relative inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-white/15 bg-winter-950/70 px-3 py-2 text-[11px] font-bold text-white hover:border-festive-gold/40"
+                      >
+                        <MessageCircle className="h-3.5 w-3.5 text-festive-gold" />
+                        <span>{t('group.tabs.chat')}</span>
+                        {chatUnread.recipient > 0 && (
+                          <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-festive-red px-1 text-[9px] font-bold text-white">
+                            {chatUnread.recipient}
+                          </span>
+                        )}
+                      </button>
+                    </div>
                   </div>
 
                   {/* Recipient's Wishlist Items */}
@@ -1837,6 +1867,19 @@ export function GroupPage() {
           {copyToast}
         </div>
       )}
+
+      {/* First-Person Santa Sack Draw Ceremony Modal */}
+      <DrawCeremonyModal
+        open={drawCeremonyOpen}
+        groupTitle={group.title}
+        receiver={assignment?.receiver ?? null}
+        onClose={() => setDrawCeremonyOpen(false)}
+        onGoToRecipient={() => {
+          setDrawCeremonyOpen(false);
+          setMainTab('members');
+          setWishlistSubTab('recipient');
+        }}
+      />
 
       {/* Confirm Modals */}
       <ConfirmModal

@@ -874,46 +874,111 @@ export function GroupPage() {
 
             {/* Organizer Aggregate Progress Bar (strictly anonymous — no pair names) */}
             {group.isOrganizer && group.status !== 'OPEN' && group.progress.total > 0 && (
-              <div className="glass-card rounded-2xl border-white/10 px-3.5 py-2.5 space-y-2">
-                <div className="flex items-center justify-between text-[11px]">
-                  <span className="font-bold text-slate-200">
-                    {t('group.progress.title', { defaultValue: 'Прогресс группы' })}
+              <div className="relative overflow-hidden rounded-2xl border border-festive-gold/30 bg-gradient-to-br from-[#0f2b2a]/95 via-[#0d1f2e]/95 to-[#2b101c]/90 px-3.5 pb-3 pt-3.5 shadow-[0_12px_28px_-10px_rgba(0,0,0,0.65)] backdrop-blur-md space-y-2.5">
+                {/* Top glowing fairy-light garland */}
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-x-0 top-0 h-3"
+                >
+                  <div className="absolute inset-x-3 top-1 h-px bg-gradient-to-r from-transparent via-festive-gold/30 to-transparent" />
+                  <div className="flex items-center justify-around px-4 pt-0.5">
+                    {[
+                      { color: '#fde047', glow: 'rgba(253,224,71,0.85)' },
+                      { color: '#f87171', glow: 'rgba(248,113,113,0.85)' },
+                      { color: '#34d399', glow: 'rgba(52,211,153,0.85)' },
+                      { color: '#fbbf24', glow: 'rgba(251,191,36,0.85)' },
+                      { color: '#60a5fa', glow: 'rgba(96,165,250,0.85)' },
+                      { color: '#fde047', glow: 'rgba(253,224,71,0.85)' },
+                      { color: '#f87171', glow: 'rgba(248,113,113,0.85)' },
+                      { color: '#34d399', glow: 'rgba(52,211,153,0.85)' },
+                    ].map((bulb, idx) => (
+                      <span
+                        key={idx}
+                        className="h-1.5 w-1.5 rounded-full"
+                        style={{
+                          backgroundColor: bulb.color,
+                          boxShadow: `0 0 6px 1px ${bulb.glow}`,
+                        }}
+                      />
+                    ))}
+                  </div>
+                </div>
+
+                {/* Subtle corner frost & snowflake accents */}
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none select-none absolute -right-4 -top-4 h-16 w-16 rounded-full bg-festive-gold/10 blur-xl"
+                />
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none select-none absolute -bottom-5 -left-4 h-16 w-16 rounded-full bg-festive-pine/15 blur-xl"
+                />
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none select-none absolute right-2 top-2 text-lg leading-none text-festive-frost/10"
+                >
+                  ❄
+                </span>
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none select-none absolute bottom-1 left-1.5 text-sm leading-none text-festive-gold/15"
+                >
+                  ❄
+                </span>
+
+                {/* Header row */}
+                <div className="relative z-10 flex items-center justify-between gap-2 text-[11px]">
+                  <span className="inline-flex items-center gap-1.5 font-extrabold tracking-tight">
+                    <span aria-hidden="true" className="text-sm leading-none">
+                      🎄
+                    </span>
+                    <span className="bg-gradient-to-r from-white via-amber-100 to-festive-gold bg-clip-text text-transparent">
+                      {t('group.progress.title', { defaultValue: 'Прогресс группы' })}
+                    </span>
                   </span>
-                  <span className="text-slate-400">
-                    {t('group.progress.anonymousNote', { defaultValue: 'без имён пар' })}
+                  <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-white/15 bg-black/30 px-2 py-0.5 text-[10px] font-medium text-festive-frost/80 backdrop-blur-sm">
+                    <span aria-hidden="true">🔒</span>
+                    <span>
+                      {t('group.progress.anonymousNote', { defaultValue: 'без имён пар' })}
+                    </span>
                   </span>
                 </div>
-                <div className="grid grid-cols-2 gap-2.5">
-                  <div className="space-y-1">
-                    <div className="flex items-center justify-between text-[11px]">
-                      <span className="text-slate-400">
-                        {t('group.progress.bought', { defaultValue: 'Куплено' })}
+
+                {/* Side-by-side festive progress meters */}
+                <div className="relative z-10 grid grid-cols-2 gap-2.5">
+                  <div className="rounded-xl border border-festive-gold/15 bg-black/20 p-2 space-y-1.5">
+                    <div className="flex items-center justify-between gap-1 text-[11px]">
+                      <span className="inline-flex items-center gap-1 font-medium text-amber-100/85">
+                        <span aria-hidden="true">🎁</span>
+                        <span>{t('group.progress.bought', { defaultValue: 'Куплено' })}</span>
                       </span>
-                      <span className="font-bold text-amber-300">
+                      <span className="font-extrabold tabular-nums text-festive-gold drop-shadow-[0_0_8px_rgba(245,196,81,0.35)]">
                         {group.progress.bought}/{group.progress.total}
                       </span>
                     </div>
-                    <div className="h-1.5 overflow-hidden rounded-full bg-white/10">
+                    <div className="h-2 overflow-hidden rounded-full border border-white/10 bg-black/35 p-[1px]">
                       <div
-                        className="h-full rounded-full bg-festive-gold transition-all duration-500"
+                        className="h-full rounded-full bg-gradient-to-r from-amber-400 via-festive-gold to-yellow-200 shadow-[0_0_10px_rgba(245,196,81,0.6)] transition-all duration-500"
                         style={{
                           width: `${Math.round((group.progress.bought / group.progress.total) * 100)}%`,
                         }}
                       />
                     </div>
                   </div>
-                  <div className="space-y-1">
-                    <div className="flex items-center justify-between text-[11px]">
-                      <span className="text-slate-400">
-                        {t('group.progress.received', { defaultValue: 'Получено' })}
+
+                  <div className="rounded-xl border border-festive-pine/20 bg-black/20 p-2 space-y-1.5">
+                    <div className="flex items-center justify-between gap-1 text-[11px]">
+                      <span className="inline-flex items-center gap-1 font-medium text-emerald-100/85">
+                        <span aria-hidden="true">✨</span>
+                        <span>{t('group.progress.received', { defaultValue: 'Получено' })}</span>
                       </span>
-                      <span className="font-bold text-emerald-300">
+                      <span className="font-extrabold tabular-nums text-emerald-300 drop-shadow-[0_0_8px_rgba(52,211,153,0.35)]">
                         {group.progress.received}/{group.progress.total}
                       </span>
                     </div>
-                    <div className="h-1.5 overflow-hidden rounded-full bg-white/10">
+                    <div className="h-2 overflow-hidden rounded-full border border-white/10 bg-black/35 p-[1px]">
                       <div
-                        className="h-full rounded-full bg-emerald-400 transition-all duration-500"
+                        className="h-full rounded-full bg-gradient-to-r from-emerald-500 via-festive-pine to-teal-300 shadow-[0_0_10px_rgba(52,211,153,0.55)] transition-all duration-500"
                         style={{
                           width: `${Math.round((group.progress.received / group.progress.total) * 100)}%`,
                         }}

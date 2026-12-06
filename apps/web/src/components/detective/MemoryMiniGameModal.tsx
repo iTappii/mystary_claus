@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Loader2, RotateCcw, Sparkles, X } from 'lucide-react';
@@ -42,21 +42,33 @@ export function MemoryMiniGameModal({
   const [locked, setLocked] = useState(false);
   const [status, setStatus] = useState<'playing' | 'won' | 'lost'>('playing');
   const [submitting, setSubmitting] = useState(false);
+  const mismatchTimerRef = useRef<number | null>(null);
+
+  const clearMismatchTimer = useCallback(() => {
+    if (mismatchTimerRef.current !== null) {
+      window.clearTimeout(mismatchTimerRef.current);
+      mismatchTimerRef.current = null;
+    }
+  }, []);
 
   const resetGame = useCallback(() => {
+    clearMismatchTimer();
     setDeck(createShuffledDeck());
     setFlippedIndices([]);
     setMoves(0);
     setLocked(false);
     setStatus('playing');
     setSubmitting(false);
-  }, []);
+  }, [clearMismatchTimer]);
 
   useEffect(() => {
     if (open) {
       resetGame();
+    } else {
+      clearMismatchTimer();
     }
-  }, [open, resetGame]);
+    return clearMismatchTimer;
+  }, [open, resetGame, clearMismatchTimer]);
 
   const handleCardClick = (index: number) => {
     if (locked || status !== 'playing') return;
@@ -89,7 +101,9 @@ export function MemoryMiniGameModal({
         }
       } else {
         setLocked(true);
-        window.setTimeout(() => {
+        clearMismatchTimer();
+        mismatchTimerRef.current = window.setTimeout(() => {
+          mismatchTimerRef.current = null;
           setFlippedIndices([]);
           setLocked(false);
           if (nextMoves >= MAX_MOVES) {

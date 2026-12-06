@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AnimatePresence, motion } from 'framer-motion';
 import { CheckCircle2, Loader2, Sparkles, X } from 'lucide-react';
@@ -25,13 +25,23 @@ export function VibeQuizMiniGameModal({
   const [step, setStep] = useState(0);
   const [answers, setAnswers] = useState<Partial<Record<VibeQuestionKey, VibeChoice>>>({});
   const [submitting, setSubmitting] = useState(false);
+  const advanceTimerRef = useRef<number | null>(null);
+
+  const clearAdvanceTimer = () => {
+    if (advanceTimerRef.current !== null) {
+      window.clearTimeout(advanceTimerRef.current);
+      advanceTimerRef.current = null;
+    }
+  };
 
   useEffect(() => {
+    clearAdvanceTimer();
     if (open) {
       setStep(0);
       setAnswers(initialAnswers ?? {});
       setSubmitting(false);
     }
+    return clearAdvanceTimer;
   }, [open, initialAnswers]);
 
   const currentQuestion = VIBE_QUESTIONS[step];
@@ -44,7 +54,11 @@ export function VibeQuizMiniGameModal({
     setAnswers(nextAnswers);
 
     if (step < VIBE_QUESTIONS.length - 1) {
-      window.setTimeout(() => setStep((s) => Math.min(VIBE_QUESTIONS.length - 1, s + 1)), 180);
+      clearAdvanceTimer();
+      advanceTimerRef.current = window.setTimeout(() => {
+        advanceTimerRef.current = null;
+        setStep((s) => Math.min(VIBE_QUESTIONS.length - 1, s + 1));
+      }, 180);
     }
   };
 

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { motion } from 'framer-motion';
+import { AnimatePresence, motion } from 'framer-motion';
 import { Snowflake, Sparkles } from 'lucide-react';
 import { triggerHaptic } from '../../lib/telegram';
 
@@ -178,30 +178,37 @@ export function ScratchFrostCard({
           <p className="text-xs font-bold leading-relaxed text-slate-900">{rewardText}</p>
         </div>
 
-        {!revealed && (
-          <motion.canvas
-            ref={canvasRef}
-            initial={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            onPointerDown={(e) => {
-              e.currentTarget.setPointerCapture(e.pointerId);
-              isDrawingRef.current = true;
-              scratchAt(e.clientX, e.clientY);
-            }}
-            onPointerMove={(e) => {
-              if (!isDrawingRef.current) return;
-              scratchAt(e.clientX, e.clientY);
-            }}
-            onPointerUp={() => {
-              isDrawingRef.current = false;
-              checkScratchProgress();
-            }}
-            onPointerCancel={() => {
-              isDrawingRef.current = false;
-            }}
-            className="absolute inset-0 z-10 h-full w-full cursor-pointer touch-none rounded-xl"
-          />
-        )}
+        <AnimatePresence>
+          {!revealed && (
+            <motion.canvas
+              ref={canvasRef}
+              initial={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.3 }}
+              onPointerDown={(e) => {
+                try {
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                } catch {
+                  // Ignore capture failure on touch browsers
+                }
+                isDrawingRef.current = true;
+                scratchAt(e.clientX, e.clientY);
+              }}
+              onPointerMove={(e) => {
+                if (!isDrawingRef.current) return;
+                scratchAt(e.clientX, e.clientY);
+              }}
+              onPointerUp={() => {
+                isDrawingRef.current = false;
+                checkScratchProgress();
+              }}
+              onPointerCancel={() => {
+                isDrawingRef.current = false;
+              }}
+              className="absolute inset-0 z-10 h-full w-full cursor-pointer touch-none rounded-xl"
+            />
+          )}
+        </AnimatePresence>
       </div>
     </div>
   );

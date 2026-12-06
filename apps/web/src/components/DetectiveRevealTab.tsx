@@ -469,6 +469,7 @@ export function DetectiveRevealTab({
       await loadDetective();
     } catch (err) {
       setError(getLocalizedErrorMessage(err, t));
+      throw err;
     }
   };
 
@@ -482,6 +483,7 @@ export function DetectiveRevealTab({
       await loadDetective();
     } catch (err) {
       setError(getLocalizedErrorMessage(err, t));
+      throw err;
     }
   };
 

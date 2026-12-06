@@ -55,6 +55,7 @@ export async function registerChatRoutes(app: FastifyInstance): Promise<void> {
 
       const myMember = await prisma.groupMember.findUnique({
         where: { groupId_userId: { groupId, userId } },
+        include: { group: { select: { status: true } } },
       });
       if (!myMember) {
         throw new AppError(403, 'FORBIDDEN', 'You are not a member of this group');
@@ -101,6 +102,7 @@ export async function registerChatRoutes(app: FastifyInstance): Promise<void> {
 
       const myMember = await prisma.groupMember.findUnique({
         where: { groupId_userId: { groupId, userId } },
+        include: { group: { select: { status: true } } },
       });
       if (!myMember) {
         throw new AppError(403, 'FORBIDDEN', 'You are not a member of this group');
@@ -203,8 +205,11 @@ export async function registerChatRoutes(app: FastifyInstance): Promise<void> {
       }
 
       const myRole = channel === 'recipient' ? 'GIVER' : 'RECEIVER';
+      const groupStatus = (myMember as { group?: { status?: string } }).group?.status;
       const santaQuota =
-        channel === 'santa' ? await getSantaChatQuota(assignmentId) : null;
+        channel === 'santa' && groupStatus !== 'REVEALED'
+          ? await getSantaChatQuota(assignmentId)
+          : null;
 
       return {
         channel,
@@ -233,6 +238,7 @@ export async function registerChatRoutes(app: FastifyInstance): Promise<void> {
 
       const myMember = await prisma.groupMember.findUnique({
         where: { groupId_userId: { groupId, userId } },
+        include: { group: { select: { status: true } } },
       });
       if (!myMember) {
         throw new AppError(403, 'FORBIDDEN', 'You are not a member of this group');

@@ -284,7 +284,7 @@ describe('AI Wishlist & Gift Ideas HTTP hardening', () => {
     }
   });
 
-  it('passes max_tokens=450, caps history to 10 messages, and hardens system prompt for allowed wishlist requests', async () => {
+  it('passes max_tokens=900, caps history to 10 messages, and hardens system prompt for allowed wishlist requests', async () => {
     const user = makeUser({ locale: 'ru' });
     const fifteenMessages = Array.from({ length: 15 }, (_, i) => ({
       role: i % 2 === 0 ? 'user' : 'assistant',
@@ -317,7 +317,7 @@ describe('AI Wishlist & Gift Ideas HTTP hardening', () => {
       max_tokens: number;
       messages: Array<{ role: string; content: string }>;
     };
-    expect(callArg.max_tokens).toBe(450);
+    expect(callArg.max_tokens).toBe(900);
     // 1 system + at most 10 history + 1 current user = 12
     expect(callArg.messages.length).toBe(12);
     expect(callArg.messages[0]?.role).toBe('system');
@@ -382,5 +382,67 @@ describe('AI Wishlist & Gift Ideas HTTP hardening', () => {
 
     const ideasCallArg = openAiMock.createCompletion.mock.calls[0]?.[0] as { max_tokens: number };
     expect(ideasCallArg.max_tokens).toBe(700);
+  });
+
+  it('rejects pinning an item that exceeds the group budget instead of adding it to the wishlist', async () => {
+    const user = makeUser({ locale: 'ru' });
+    mockWishlistMembership(user); // budgetAmount: 15000 KZT
+
+    openAiMock.createCompletion
+      .mockResolvedValueOnce({
+        choices: [
+          {
+            message: {
+              role: 'assistant',
+              content: null,
+              tool_calls: [
+                {
+                  id: 'call_over_budget',
+                  type: 'function',
+                  function: {
+                    name: 'pin_wishlist_item',
+                    arguments: JSON.stringify({
+                      title: 'AirPods Pro 2',
+                      price: 120000,
+                      currency: 'KZT',
+                      url: 'https://kaspi.kz/shop/p/apple-airpods-pro-2-106362968/',
+                      marketplace: 'kaspi',
+                    }),
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      })
+      .mockResolvedValueOnce({
+        choices: [
+          {
+            message: {
+              role: 'assistant',
+              content: 'Этот товар превышает бюджет группы (15 000 ₸), поэтому я не стал добавлять его в вишлист.',
+            },
+          },
+        ],
+      });
+
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/groups/grp_1/ai-wishlist/messages',
+      headers: authHeaders(user),
+      payload: { content: 'Хочу наушники за 120000 тенге' },
+    });
+
+    expect(res.statusCode).toBe(200);
+    const body = res.json<{ pinnedItems: unknown[]; assistantMessage: { content: string } }>();
+    expect(body.pinnedItems).toEqual([]);
+    expect(prismaMock.wishlistItem.create).not.toHaveBeenCalled();
+
+    const followUpMessages = openAiMock.createCompletion.mock.calls[1]?.[0]?.messages as Array<{
+      role: string;
+      content: string;
+    }>;
+    const toolResultMsg = followUpMessages.find((m) => m.role === 'tool');
+    expect(toolResultMsg?.content).toContain('EXCEEDS_BUDGET');
   });
 });

@@ -67,8 +67,14 @@ function computeAutoClueText(
 const VOWEL_SET = new Set(
   Array.from('аеёиоуыэюяәөүұіaeiouyАЕЁИОУЫЭЮЯӘӨҮҰІAEIOUY'),
 );
-const COMMON_CYRILLIC_LETTERS = ['А', 'Е', 'И', 'О', 'Н', 'Р', 'С', 'Т', 'К', 'Л', 'М', 'Д', 'В'];
-const COMMON_LATIN_LETTERS = ['A', 'E', 'I', 'O', 'N', 'R', 'S', 'T', 'L', 'M', 'D', 'C'];
+const COMMON_CYRILLIC_LETTERS = [
+  'А', 'Е', 'И', 'О', 'Н', 'Р', 'С', 'Т', 'К', 'Л', 'М', 'Д', 'В',
+  'П', 'У', 'Я', 'Г', 'Б', 'З', 'Ч', 'Ж', 'Ш', 'Ю', 'Ф', 'Щ', 'Э',
+];
+const COMMON_LATIN_LETTERS = [
+  'A', 'E', 'I', 'O', 'N', 'R', 'S', 'T', 'L', 'M', 'D', 'C',
+  'P', 'U', 'G', 'B', 'H', 'K', 'V', 'W', 'Y', 'F', 'J', 'Q', 'X', 'Z',
+];
 
 function computeMemorySoftClue(giverDisplayName: string, locale: BackendLocale): string {
   const letters = Array.from(giverDisplayName.replace(/[^a-zA-Zа-яА-ЯёЁәіңғүұқөһӘІҢҒҮҰҚӨҺ]/g, ''));
@@ -1174,6 +1180,26 @@ export async function registerDetectiveRoutes(app: FastifyInstance): Promise<voi
           'VALIDATION_ERROR',
           'Your Secret Santa has not filled out their vibe profile yet',
         );
+      }
+
+      // Idempotency: if receiver already completed Vibe Quiz, return their recorded result
+      const existingReceiverGuesses = parseVibeAnswers(
+        receivedAssignment.vibeProfile?.receiverGuesses,
+      );
+      if (existingReceiverGuesses) {
+        const prevScore = receivedAssignment.vibeProfile?.matchCount ?? 0;
+        const prevRewardText =
+          userLocale === 'en'
+            ? `Vibe Match: ${prevScore} / 5! Santa's vibe portrait is now unlocked.`
+            : userLocale === 'kk'
+              ? `Вайб сәйкестігі: ${prevScore} / 5! Аяз Атаңның вайб-портреті ашылды.`
+              : `Совпадение вайба: ${prevScore} из 5! Вайб-портрет твоего Санты открыт.`;
+        return {
+          ok: true,
+          matchCount: prevScore,
+          revealedSantaVibe: santaAnswers,
+          rewardText: prevRewardText,
+        };
       }
 
       let matchCount = 0;

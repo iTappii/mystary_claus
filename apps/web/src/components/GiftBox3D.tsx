@@ -124,14 +124,8 @@ export function GiftBox3D({ state = 'idle', size = 144, onTap }: GiftBox3DProps)
     rotY.set(dragRef.current.baseY + dx * 0.55);
   };
 
-  const handlePointerUp = () => {
-    if (!dragRef.current.active) return;
-    const wasTap = !dragRef.current.moved;
-    dragRef.current.active = false;
-    if (wasTap) {
-      triggerHaptic('light');
-      onTap?.();
-    } else if (!isOpening && !prefersReducedMotion) {
+  const restartIdleSway = () => {
+    if (!isOpening && !prefersReducedMotion) {
       const curY = rotY.get();
       idleAnimRef.current = animate(rotY, [curY, curY + 10, curY - 10, curY], {
         duration: 10,
@@ -139,6 +133,23 @@ export function GiftBox3D({ state = 'idle', size = 144, onTap }: GiftBox3DProps)
         ease: 'easeInOut',
       });
     }
+  };
+
+  const handlePointerUp = () => {
+    if (!dragRef.current.active) return;
+    const wasTap = !dragRef.current.moved;
+    dragRef.current.active = false;
+    if (wasTap) {
+      triggerHaptic('light');
+      onTap?.();
+    }
+    restartIdleSway();
+  };
+
+  const handlePointerCancel = () => {
+    if (!dragRef.current.active) return;
+    dragRef.current.active = false;
+    restartIdleSway();
   };
 
   const vRibbonStyle = {
@@ -165,7 +176,7 @@ export function GiftBox3D({ state = 'idle', size = 144, onTap }: GiftBox3DProps)
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
-      onPointerCancel={handlePointerUp}
+      onPointerCancel={handlePointerCancel}
       role="img"
       aria-label="3D Gift Box"
     >
@@ -468,7 +479,7 @@ export function GiftBox3D({ state = 'idle', size = 144, onTap }: GiftBox3DProps)
                 width: half,
                 height: size,
                 transformOrigin: 'left center',
-                transform: 'translateZ(0.6px)',
+                z: 0.6,
                 background: 'linear-gradient(90deg, #dc2638 0%, #f04656 100%)',
                 transformStyle: 'preserve-3d',
               }}
@@ -488,7 +499,7 @@ export function GiftBox3D({ state = 'idle', size = 144, onTap }: GiftBox3DProps)
                 width: half,
                 height: size,
                 transformOrigin: 'right center',
-                transform: 'translateZ(0.6px)',
+                z: 0.6,
                 background: 'linear-gradient(90deg, #e03445 0%, #a51626 100%)',
                 transformStyle: 'preserve-3d',
               }}

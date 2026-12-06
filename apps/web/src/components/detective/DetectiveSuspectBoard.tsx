@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
@@ -63,6 +63,13 @@ export function DetectiveSuspectModal({
   const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
   const [noteDraft, setNoteDraft] = useState('');
   const [savingId, setSavingId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) {
+      setEditingNoteId(null);
+      setNoteDraft('');
+    }
+  }, [open]);
 
   const markMap = useMemo(
     () => new Map(marks.map((m) => [m.suspectMemberId, m])),
